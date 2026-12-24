@@ -19,6 +19,7 @@ SCRIPTS = [
     "logic/stats.js",
     "logic/damage.js",
     "logic/attacks.js",
+    "logic/heat.js",
     "logic/ratings.js",
     "logic/survival.js",
     "logic/handling.js",

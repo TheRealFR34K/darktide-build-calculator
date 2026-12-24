@@ -107,7 +107,8 @@ function damageDealtPage() {
     ${
       weapons.length
         ? note(`Weapons are figured with your dump stat at 60% and the rest at 80%. If you haven't picked one, all five count
-            as 80%. Bleed and burn are in their own table, not in the weapon numbers. Heat isn't counted, and shotguns assume every pellet lands. Meltagun beams use the average number
+            as 80%. Bleed and burn are in their own table, not in the weapon numbers. Shotguns assume every pellet lands.
+            Plasma Guns are vented to empty each time they fill up, and bolts are fired from far enough away to explode. Meltagun beams use the average number
             of hits, and lightning uses its average roll.`)
         : card("Nothing to show", "<p>Pick a weapon on the Build tab first.</p>")
     }`;
@@ -232,6 +233,7 @@ function damageCard(weapon, { enemy, isHead, armour, health, mass }) {
     weakspot: isHead && !!enemy.hw,
     weakspotType: enemy.hw,
     hitzone: hitzoneMultiplier(enemy, isHead, attack),
+    blastHitzone: hitzoneMultiplier(enemy, false, { explosion: true }),
     far: Number(view.far) > 0,
     side: view.side === "front" ? null : fromBehind,
     stagger: Number(view.stagger),
@@ -247,11 +249,11 @@ function damageCard(weapon, { enemy, isHead, armour, health, mass }) {
     .filter(attack => attack.isCombo || attack.swings[0].time)
     .map(attack => {
       const perSecond = (stats, ...crowd) => damagePerSecond(weapon, attack, stats, armour, hitOn(attack), ...crowd);
-      const damage = perSecond(switched);
+      const damage = perSecond(switched, 1, mass);
       const withReloads = damageWithReloads(weapon, attack, switched, damage);
       return [
         escapeHtml(attack.label),
-        whole(perSecond(always)),
+        whole(perSecond(always, 1, mass)),
         `<b>${whole(damage)}</b>`,
         damage ? oneDecimal((health * toughnessTo(attack)) / damage) + " s" : "–",
         attack.isCombo ? whole(perSecond(switched, CROWD, mass)) : "–",
@@ -259,8 +261,9 @@ function damageCard(weapon, { enemy, isHead, armour, health, mass }) {
       ];
     });
 
+  const reloadColumn = weapon.vents ? "With reloads and venting" : "With reloads";
   const singleHitRows = attacks
-    .filter(attack => attack.isSingle)
+    .filter(attack => attack.isSingle && canHappenOn(attack, armour))
     .map(attack => {
       const { profile, hits = 1, target = 1, roll = 1, critChance: attackCrit } = attack.swings[0];
       const canCrit = hits === 1 && attackCrit !== -1; // whole beams mix both, and sparks never crit
@@ -280,7 +283,7 @@ function damageCard(weapon, { enemy, isHead, armour, health, mass }) {
   return card(
     weaponName(weapon),
     `<h3>Damage per second</h3>
-    ${table(["Attack", "Without buffs", "With your buffs", "Time to kill", `Into a crowd of ${CROWD}`, ...(isGun ? ["With reloads"] : [])], perSecondRows)}
+    ${table(["Attack", "Without buffs", "With your buffs", "Time to kill", `Into a crowd of ${CROWD}`, ...(isGun ? [reloadColumn] : [])], perSecondRows)}
     ${isRotten(enemy) ? note("Rotten Armour is counted in the time and hits to kill. The damage is what you'd do without it.") : ""}
     <details ${view.showHits ? "open" : ""} data-remember="showHits">
       <summary>Every single hit</summary>
@@ -288,6 +291,12 @@ function damageCard(weapon, { enemy, isHead, armour, health, mass }) {
     </details>`,
     "wide",
   );
+}
+
+// Some shots only explode in certain armour.
+function canHappenOn(attack, armour) {
+  const { armours } = attack.swings[0].profile;
+  return !armours || armours.includes(armour);
 }
 
 /* ---- Grenades and damage over time ---- */

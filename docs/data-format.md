@@ -27,11 +27,11 @@ Armour lists always go: Unarmoured, Flak, Unyielding, Maniac, Carapace, Infested
 
 ## Weapons
 
-`fam` family id, `slot` melee or ranged, `cls` classes that can use it, `stats` its five stats, `card` the damage on the in-game card, `clip` and `res` ammo, `rl` reload time, `dodge` [good dodges, distance, limit], `stam` stamina, `sprint` sprint cost, `tr` and `td` toughness regen speed and delay, `bu` whether it can stop unblockable attacks, `inb` built-in debuffs, `dump` what changes when each stat drops to 60.
+`fam` family id, `slot` melee or ranged, `cls` classes that can use it, `stats` its five stats, `card` the damage on the in-game card, `clip` and `res` ammo, `rl` reload time, `dodge` [good dodges, distance, limit], `stam` stamina, `sprint` sprint cost, `tr` and `td` toughness regen speed and delay, `bu` whether it can stop unblockable attacks, `inb` built-in debuffs, `vents` how a Plasma Gun cools off and how much that burns you, `dump` what changes when each stat drops to 60.
 
-**Actions** (`acts`): `k` kind, `c` what it chains into and when, `si` starting input, `ts` speed, `tt` total time, `ds` when the hit lands, `cc` extra crit chance, `ammo` ammo per shot, `fr` time between shots, `ms` shots per burst, `cd` charge time, `lightning` how long a lightning zap lasts, how often it sparks, how far it jumps and its average damage roll, `p` damage profiles.
+**Actions** (`acts`): `k` kind, `c` what it chains into and when, `si` starting input, `ts` speed, `tt` total time, `ds` when the hit lands, `cc` extra crit chance, `ammo` ammo per shot, `fr` time between shots, `ms` shots per burst, `cd` charge time, `heat` heat it adds, `hold` heat per second while holding a full charge, `lightning` how long a lightning zap lasts, how often it sparks, how far it jumps and its average damage roll, `p` damage profiles.
 
-**Damage profiles**: `l` which part of the attack it is, `st` light or heavy, `hm` cleave, `pel` pellets, `cnt` ticks, `t` one entry for each enemy hit in the same swing.
+**Damage profiles**: `l` which part of the attack it is, `st` light or heavy, `hm` cleave, `pel` pellets, `armours` the only armours that set off this blast, `arm` metres a bolt flies before it can explode, `cnt` ticks, `t` one entry for each enemy hit in the same swing.
 
 **Each enemy hit**: `d` damage up close, `f` damage far away, `a` and `c` armour multipliers (normal and crit), `af` and `cf` the same far away, `fb`, `fn`, `cb`, `cm`, `cv` weakspot and crit bonuses.
 

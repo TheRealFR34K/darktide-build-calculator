@@ -127,6 +127,83 @@ function prof(p, lv, pl, ranged)
   o.hm = ok and hm or nil
   return o
 end
+-- Quick plasma shots go off before the charge is full. Returns how charged each such shot is, by action name.
+function part_charged_shots(actions, charge_templates)
+  local levels = {}
+  for _, a in pairs(actions) do
+    local charge = a.charge_template and charge_templates[a.charge_template]
+    if charge and charge.fully_charged_charge_level and charge.charge_duration then
+      local shot = (a.allowed_chain_actions or {}).charged_enough
+      if shot then
+        levels[shot.action_name] = charge.fully_charged_charge_level
+      end
+    end
+  end
+  return levels
+end
+
+local TICKS_PER_SECOND = 52
+-- Heat from each shot and charge, for guns you have to vent.
+local function add_heat(x, a, charge, charge_level)
+  if a.kind == "overload_charge" then
+    local top = charge.fully_charged_charge_level or 1
+    local start = charge.min_charge or 0
+    x.cd = charge.charge_duration * (top - start) / (1 - start)
+    -- The game notices a full charge one clock tick late, and the gun keeps heating until then.
+    local noticed_after = (math.ceil(x.cd * TICKS_PER_SECOND) + 1) / TICKS_PER_SECOND
+    x.heat = charge.overheat_percent * math.min(noticed_after / charge.charge_duration, 1)
+    x.hold = top == 1 and charge.full_charge_overheat_percent or nil
+  elseif a.kind == "shoot_hit_scan" then
+    x.heat = charge.overheat_percent * charge_level
+  end
+end
+
+-- How a gun cools off, and what venting does to you.
+local function cooling(t)
+  local o = t.overheat_configuration
+  local vents = false
+  for _, a in pairs(t.actions) do
+    vents = vents or a.kind == "vent_overheat"
+  end
+  if not o or not vents then
+    return nil
+  end
+  local burn = o.vent_damage_profile
+  local function damage(power)
+    return prof(burn, nil, power).t[1].d
+  end
+  return {
+    time = o.vent_duration,
+    every = o.vent_interval,
+    safe = o.thresholds.low,
+    weakest = damage(o.vent_power_level[1]),
+    strongest = damage(o.vent_power_level[2]),
+    tm = burn.toughness_multiplier,
+    reload = t.reload_template[t.reload_template.states[1]].functionality.clear_overheat,
+  }
+end
+
+-- Some shots explode inside the enemy they hit. Returns each blast with its label, and the armours that set it off.
+local function blasts_inside_enemy(damage)
+  local impact, found = damage.impact, {}
+  local when_stopped = impact.hitmass_consumed_explosion
+  if when_stopped then
+    found[1] = { label = "blast", template = when_stopped.stop_explosion_template }
+    found[2] = { label = "blast on a kill", template = when_stopped.kill_explosion_template }
+  end
+  local by_armour, armours, template = impact.armor_explosion, {}, nil
+  for i, armour in ipairs(by_armour and TA or {}) do
+    if by_armour[armour] then
+      template = by_armour[armour]
+      armours[#armours + 1] = i - 1
+    end
+  end
+  if template then
+    found[#found + 1] = { label = "blast", template = template, armours = armours }
+  end
+  return found
+end
+
 ERR = {}
 function weapon(name, roll, dump)
   local W = weapon0(name, roll, dump)
@@ -181,7 +258,10 @@ function weapon0(name, roll, dump)
     local d = tw.damage and tw.damage[an]
     return d and (d[p.name] or d) or {}
   end
+  local part_charged = part_charged_shots(t.actions, cr.charge or {})
+  W.vents = cooling(t)
   for an, a in pairs(t.actions) do
+    local charge_level = part_charged[an] or 1
     local x = { k = a.kind, p = {}, si = type(a.start_input) == "string" and a.start_input or nil }
     local h = H(a)
     x.ts = isn(h.time_scale) or 1
@@ -197,6 +277,10 @@ function weapon0(name, roll, dump)
       x.ms = isn(h.fire_rate.max_shots)
     end
     x.ammo = isn(a.ammunition_usage)
+    if a.ammunition_usage_min and a.ammunition_usage_max then
+      x.ammo =
+        math.floor(a.ammunition_usage_min + (a.ammunition_usage_max - a.ammunition_usage_min) * charge_level + 0.5)
+    end
     local ct = cr.charge and a.charge_template and cr.charge[a.charge_template]
     if ct and tostring(a.kind):find("charge") then
       x.cd = isn(ct.charge_duration)
@@ -204,12 +288,15 @@ function weapon0(name, roll, dump)
     if a.kind == "charge" then
       x.cd = isn(a.total_time)
     end
+    if ct and W.vents then
+      add_heat(x, a, ct, charge_level)
+    end
     x.ds = isn(a.damage_window_start)
     local function add(lbl, p, extra, ranged, pl)
       if type(p) ~= "table" or not p.targets then
         return
       end
-      local ok, r = pcall(prof, p, lerpfor(an, p), pl or a.power_level, ranged)
+      local ok, r = pcall(prof, p, lerpfor(an, p), (pl or a.power_level or 500) * charge_level, ranged)
       if not ok then
         ERR[an .. ":" .. tostring(p.name)] = r
         return
@@ -271,6 +358,17 @@ function weapon0(name, roll, dump)
           if type(ex) == "table" then
             add(lbl .. " blast", ex.close_damage_profile)
             add(lbl .. " blast edge", ex.damage_profile)
+          end
+        end
+        for _, blast in ipairs(type(im) == "table" and blasts_inside_enemy(h.damage) or {}) do
+          local extra = { armours = blast.armours, arm = h.damage.explosion_arming_distance }
+          local close, edge = blast.template.close_damage_profile, blast.template.damage_profile
+          -- Some bolts only have a harmless puff when they stop in someone.
+          if prof(close).t[1].d > 0 then
+            add(lbl .. " " .. blast.label, close, extra)
+            if edge ~= close then
+              add(lbl .. " " .. blast.label .. " edge", edge, extra)
+            end
           end
         end
         local pe = h.damage.penetration

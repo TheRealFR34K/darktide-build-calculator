@@ -62,6 +62,7 @@ function weaponFacts(hand) {
     if (!hasCharge) addFireRate(weapon, add);
     addAmmo(weapon, add);
     addReload(weapon, add);
+    if (weapon.vents) addHeat(weapon, add, facts);
   }
   return facts;
 }
@@ -130,6 +131,18 @@ function addAmmo(weapon, add) {
   if (weapon.res) {
     add("Reserve ammo", stats => whole(Math.floor(reserve * multiplier(stats, "ammo_reserve_capacity") + 1e-6)));
   }
+}
+
+function addHeat(weapon, add, facts) {
+  for (const [action, which] of [
+    ["action_shoot", "quick"],
+    ["action_shoot_charged", "fully charged"],
+  ]) {
+    const swing = { action, critChance: weapon.acts[action].cc || 0 };
+    add(`<b>Shots to overheat</b>, ${which}`, stats => shotsBeforeVenting(weapon, swing, stats));
+  }
+  const burn = fullVentBurn(weapon.vents);
+  facts.push(["A full vent burns you for", `${whole(burn * weapon.vents.tm)} toughness, or ${whole(burn)} health`]);
 }
 
 function addReload(weapon, add) {

@@ -111,6 +111,7 @@ function singleAttacks(weapon) {
           {
             action: name,
             profile,
+            blast: profiles.find(other => other.l === kind + " blast"),
             critChance: action.cc || 0,
             time: shotTime(weapon, name, kind),
             charge: chargeBefore(weapon, name)?.cd,
@@ -193,7 +194,11 @@ function shotTime(weapon, name, kind) {
   const repeat = ["shoot_pressed", "zoom_shoot", "shoot"]
     .map(input => action.c[input])
     .find(chain => chain?.[0] === name);
-  if (repeat) return Math.max(repeat[1], (action.fr || 0) * shotsPerPull) / action.ts / shotsPerPull;
+  if (repeat) {
+    // Once an action is over you can fire again, even if its chain into the next shot comes later.
+    const nextShot = realDuration(action.tt) ? Math.min(repeat[1], action.tt) : repeat[1];
+    return Math.max(nextShot, (action.fr || 0) * shotsPerPull) / action.ts / shotsPerPull;
+  }
   return realDuration(action.tt) ? action.tt / action.ts : null;
 }
 
@@ -237,6 +242,13 @@ function enemiesHit(profile, stats, enemyMass, weapon) {
   return Math.max(1, Math.ceil(((profile.hm || 0.1) * cleave) / enemyMass - 1e-6));
 }
 
+// Whether a shot's own explosion goes off in the enemy it hits.
+function explodesInEnemy({ profile, blast }, stats, armour, enemyMass, weapon) {
+  if (!blast) return false;
+  if (blast.armours) return blast.armours.includes(armour);
+  return enemiesHit(profile, stats, enemyMass, weapon) === 1; // it stopped there
+}
+
 /* ---- Ammo and reloading ---- */
 
 // Same rounding as the game: a bigger clip rounds up.
@@ -260,7 +272,7 @@ function reloadTime(weapon, stats) {
   return Math.max(readyAgain, weapon.rl || 0) / reload.ts / speed;
 }
 
-// Damage per second once reloads are counted, or null if the attack doesn't use the clip.
+// Damage per second once reloads and venting are counted, or null if the attack doesn't use the clip.
 function damageWithReloads(weapon, attack, stats, perSecond) {
   const [swing] = attack.swings;
   const ammo = weapon.acts[swing.action].ammo;
@@ -269,7 +281,7 @@ function damageWithReloads(weapon, attack, stats, perSecond) {
 
   const shots = Math.max(1, Math.ceil(clipSize(weapon, stats) / ammo - 1e-6));
   const shooting = (shots * secondsPerSwing(swing, stats)) / attackSpeed(stats, weapon);
-  return (perSecond * shooting) / (shooting + reload);
+  return (perSecond * shooting) / (shooting + reload + ventingTime(weapon, swing, stats, shots));
 }
 
 // Average damage per second of repeating one attack, or null if it can't be repeated.
@@ -292,6 +304,10 @@ function damagePerSecond(weapon, attack, stats, armour, hit = {}, crowd = 1, ene
       const roll = lightning ? lightning.rolls[target - 1] : 1;
       damage += hits * roll * ((1 - crit) * normalHit + crit * critHit);
       if (sparks) damage += sparks.hits * hitDamage(sparks.profile, 1, armour, stats, { ...details, crit: false });
+    }
+    if (explodesInEnemy(swing, stats, armour, enemyMass, weapon)) {
+      const blastHit = { ...hit, ranged: false, explosion: true, weakspot: false, crit: false };
+      damage += hitDamage(swing.blast, 1, armour, stats, { ...blastHit, hitzone: hit.blastHitzone ?? 1 });
     }
     time += secondsPerSwing(swing, stats);
   }

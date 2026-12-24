@@ -64,6 +64,7 @@ WORTH_SHOWING = 10  # a grenade bumping into someone does 2 damage, which only a
 
 # What the random test hits pass to the game's damage function, by its parameter names.
 DAMAGE_ARGUMENTS = {
+    "charge_level": "ch",
     "breed_or_nil": "BRD", "hit_zone_name": "ZONE", "damage_profile": "p", "target_settings": "ts",
     "lerp_values": "lv", "power_level": "pl", "is_critical_strike": "cr", "hit_weakspot": "wk",
     "dropoff_scalar": "dr", "attack_type": "at", "attacker_stat_buffs": "sb", "target_stat_buffs": "TSB",
@@ -370,7 +371,7 @@ def damage_cases(game, templates):
     setters = " ".join(f"r[{i}]={DAMAGE_ARGUMENTS.get(name, 'nil')};" for i, name in enumerate(parameters, 1))
     sandbox.run(game.lua, "damage-cases.lua")
     game.lua.execute(
-        f"NARG={len(parameters)}; function ARGS(p,ts,lv,pl,cr,wk,dr,at,sb,arm,ti) local r={{}}; {setters} return r end"
+        f"NARG={len(parameters)}; function ARGS(p,ts,lv,pl,cr,wk,dr,at,sb,arm,ti,ch) local r={{}}; {setters} return r end"
     )
 
     armours = ["unarmored", "armored", "resistant", "berserker", "super_armor", "disgustingly_resilient"]

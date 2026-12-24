@@ -14,6 +14,8 @@ function runTests(damageCases, { skipKnownNumbers = false } = {}) {
   testTalentRules(check);
   testEveryPage(check);
   if (!skipKnownNumbers) testRealMeltagunShots(check);
+  if (!skipKnownNumbers) testRealPlasmaShots(check);
+  if (!skipKnownNumbers) testRealBoltShots(check);
   if (!skipKnownNumbers) testRealLightningZaps(check);
   testVeryTankyBuild(check);
   if (!skipKnownNumbers) testMissionModifiers(check, isClose);
@@ -77,6 +79,64 @@ function testRealMeltagunShots(check) {
     const hit = { versusEnemy: true, enemyId: ogryn.id, tags: ogryn.tg, ranged: true, crit, hitzone: GUT };
     const damage = hitDamage(profile, 1, ARMOUR_IDS.indexOf(ogryn.a), totalStats("ranged", false), hit);
     check(Math.abs(damage - measured) < 0.1, `Meltagun ${crit ? "crit" : "hit"} gave ${damage}, measured ${measured}`);
+  }
+}
+
+// Plasma shots at a Plague Ogryn's chest, and the heat and burns from venting, all measured in the Psykhanium.
+function testRealPlasmaShots(check) {
+  const ogryn = enemiesById.chaos_plague_ogryn;
+  const armour = ARMOUR_IDS.indexOf(ogryn.a);
+  const near = (name, value, measured, slack) =>
+    check(Math.abs(value - measured) < slack, `${name} gave ${value}, measured ${measured}`);
+
+  for (const [id, quick, blast] of [
+    ["plasmagun_p1_m1", 607.247, null],
+    ["plasmagun_p1_m2", 396.9, 695],
+  ]) {
+    useBuild("veteran", { r: { ...emptyWeapon(), id, d: "loc_stats_display_power_stat" } });
+    const weapon = equipped("r");
+    const stats = totalStats("ranged", false);
+    const hit = { versusEnemy: true, enemyId: ogryn.id, tags: ogryn.tg, ranged: true, hitzone: 0.5 };
+    const [quickShot, chargedShot] = ["action_shoot", "action_shoot_charged"].map(
+      name => attacksOf(weapon).find(attack => attack.kind === "shot" && attack.swings[0].action === name).swings[0],
+    );
+    near("Quick plasma shot", hitDamage(quickShot.profile, 1, armour, stats, hit), quick, 0.2);
+    if (blast) near("Plasma blast", hitDamage(chargedShot.blast, 1, armour, {}, { explosion: true }), blast, 0.2);
+    near("Quick shot heat", heatPerShot(weapon, quickShot, {}), 0.1239, 0.003);
+    near("Charged shot heat", heatPerShot(weapon, chargedShot, {}), 0.3566, 0.008);
+    check(shotsBeforeVenting(weapon, quickShot, {}) === 8, "It takes 8 quick shots to overheat");
+    check(shotsBeforeVenting(weapon, chargedShot, {}) === 3, "It takes 3 charged shots to overheat");
+    near("Full vent", fullVentBurn(weapon.vents), 27.428, 0.01);
+  }
+}
+
+// Aimed bolts to a Plague Ogryn's belly, five from each gun, with the time between shots.
+function testRealBoltShots(check) {
+  const ogryn = enemiesById.chaos_plague_ogryn;
+  const armour = ARMOUR_IDS.indexOf(ogryn.a);
+  for (const [id, bolt, crit, blast, seconds] of [
+    ["boltpistol_p1_m1", 340.313, 544.5, 0, 0.46],
+    ["boltpistol_p1_m2", 296.875, null, 80, 0.46],
+    ["bolter_p1_m1", 340.313, 544.5, 0, 0.5],
+    ["bolter_p1_m2", 309.375, null, 90, 0.57],
+  ]) {
+    useBuild("veteran", { r: { ...emptyWeapon(), id } });
+    const shot = attacksOf(equipped("r")).find(attack => attack.swings[0].action === "action_shoot_zoomed").swings[0];
+    const near = (name, value, measured, slack) =>
+      check(Math.abs(value - measured) < slack, `${id} ${name} gave ${value}, measured ${measured}`);
+    const damage = isCrit =>
+      hitDamage(shot.profile, 1, armour, totalStats("ranged", false), {
+        versusEnemy: true,
+        enemyId: ogryn.id,
+        tags: ogryn.tg,
+        ranged: true,
+        hitzone: 0.5,
+        crit: isCrit,
+      });
+    near("bolt", damage(false), bolt, 0.1);
+    if (crit) near("crit", damage(true), crit, 0.1);
+    near("blast", shot.blast ? hitDamage(shot.blast, 1, armour, {}, { explosion: true }) : 0, blast, 0.1);
+    near("time", shot.time, seconds, 0.05);
   }
 }
 

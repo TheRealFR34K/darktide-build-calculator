@@ -34,8 +34,7 @@ function damageTakenPage() {
     ${everyEnemy()}
     ${note("Both lists start from full toughness.")}
     ${note(`Hit timing is estimated from the enemy's attack animations. Getting toughness back between hits isn't counted here.
-      Enemies hit exactly as hard on Auric as on Damnation, there are just more of them. For Expeditions, pick the same
-      difficulty here. Their weather hazards aren't in yet.`)}`;
+      Enemies hit exactly as hard on Auric as on Damnation, there are just more of them.`)}`;
 }
 
 function simulateHits(player, attack) {

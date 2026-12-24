@@ -32,6 +32,7 @@ function refs(names)
       bs[#bs + 1] = { name = k, value = 0.8 }
     end
     local tw = TW.calculate_lerp_values(t, bs, {}, {}, {})
+    local part_charged = part_charged_shots(t.actions, TW.create(tw, t).charge or {})
     for an, a in pairs(t.actions) do
       local p, rng, pl = a.damage_profile, false, a.power_level
       local f = a.fire_configuration
@@ -155,7 +156,8 @@ function refs(names)
                 at,
                 sb,
                 TA[arm],
-                ti
+                ti,
+                part_charged[an]
               ),
               1,
               NARG
