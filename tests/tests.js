@@ -14,6 +14,7 @@ function runTests(damageCases, { skipKnownNumbers = false } = {}) {
   testTalentRules(check);
   testEveryPage(check);
   testEveryCombo(check);
+  if (!skipKnownNumbers) testPeaks(check);
   if (!skipKnownNumbers) testComboTiming(check, isClose);
   if (!skipKnownNumbers) testRealMeltagunShots(check);
   if (!skipKnownNumbers) testRealPlasmaShots(check);
@@ -351,6 +352,28 @@ function testTalentRules(check) {
 }
 
 // Draws every page for every class, empty and with everything on, looking for broken text.
+// Weapons with two modes have to keep them apart, and scores have to use the best build.
+function testPeaks(check) {
+  useBuild("veteran", { diff: DIFFICULTIES.at(-1).id });
+  const comboOf = (id, label) => attacksOf(baseWeapons[id]).find(attack => attack.label === label);
+  const usesSpecials = combo => combo.swings.every(swing => /special/.test(swing.action));
+  for (const id of ["combatsword_p4_m1", "transonic_sword_transonic_knife_p1_m1", "crowbar_p1_m1"]) {
+    check(!usesSpecials(comboOf(id, "Heavy combo")), `Modes: ${id}'s normal heavies are its special ones`);
+    check(usesSpecials(comboOf(id, "Heavy combo, special on")), `Modes: ${id}'s special heavies are its normal ones`);
+  }
+
+  for (const slot of ["melee", "ranged"]) {
+    const ratings = Object.values(weaponRatings(slot));
+    for (const name of RATING_NAMES) {
+      const scores = ratings.map(rating => rating.score[name]);
+      check(Math.max(...scores) === 10 && Math.min(...scores) >= 1, `Scores: ${slot} ${name} isn't 1 to 10`);
+    }
+  }
+  const axe = weaponRatings("melee").combataxe_p2_m1;
+  const blessings = axe.peaks.Infested.blessings.map(blessing => blessing.name);
+  check(blessings.includes("Brutal Momentum"), `Scores: a Tactical Axe for hordes picked ${blessings}`);
+}
+
 // Toggling a chainsword takes 0.4 s, then holding a heavy takes 0.5 s.
 function testComboTiming(check, isClose) {
   useBuild("veteran");
@@ -396,6 +419,7 @@ function testEveryPage(check) {
         maxAllBuffs();
         applyDumpStats();
       }
+      for (const slot of ["melee", "ranged"]) weaponRatings(slot); // so the pages have their scores
       for (const [id, page] of Object.entries(PAGES)) {
         if (!isPageShown(page)) continue;
         const text = page.draw().replace(/<[^>]*>/g, " ");

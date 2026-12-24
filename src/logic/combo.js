@@ -17,13 +17,14 @@ const RECOVER_INTO = {
 const timeUntilNext = (action, input) =>
   action.c[input] ? inputTime(action, input) : (realDuration(action.tt) ? action.tt : 0) / action.ts;
 
-const startingWindup = actions => actions.action_wield?.c.start_attack?.[0] || firstWindup(actions, "light_attack");
+const startingWindup = (actions, isSpecialOn = false) =>
+  followUp(actions.action_wield, "start_attack", isSpecialOn)?.[0] || firstWindup(actions, "light_attack");
 
 // Which action an input leads to from here, or null if the weapon can't do that now.
 function nextAction(weapon, state, input) {
   const { acts } = weapon;
   const windup = acts[state.windup];
-  const chains = acts[state.last]?.c || {};
+  const chainTo = name => followUp(acts[state.last], name, state.isPowered)?.[0];
   switch (input) {
     case "light":
     case "heavy":
@@ -31,13 +32,15 @@ function nextAction(weapon, state, input) {
     case "push":
       return acts.action_block?.c.push?.[0];
     case "follow":
-      return chains.push_follow_up?.[0];
+      return chainTo("push_follow_up");
     case "special": {
-      const special = (chains.special_action || windup?.c.special_action)?.[0];
-      const kind = acts[special]?.k;
-      const isAttack = kind === "sweep" && acts[special].p.length;
-      const isWindup = kind === "windup" && !!acts[special].c.light_attack_special;
-      return isAttack || isWindup || POWER_UP_KINDS.has(kind) ? special : null;
+      const isUsable = name => {
+        const kind = acts[name]?.k;
+        const isAttack = kind === "sweep" && acts[name].p.length;
+        const isWindup = kind === "windup" && !!acts[name].c.light_attack_special;
+        return isAttack || isWindup || POWER_UP_KINDS.has(kind);
+      };
+      return [chainTo("special_action"), windup?.c.special_action?.[0]].find(isUsable) || null;
     }
   }
 }
@@ -52,8 +55,11 @@ function comboStep(weapon, state, input) {
 
   // Seconds from the last attack until this one comes out: recovering, then holding a heavy or blocking.
   const last = acts[state.last];
-  const recovering = last ? timeUntilNext(last, RECOVER_INTO[input]) : 0;
-  let before = recovering;
+  // Some specials are done partway through winding up a normal attack.
+  const isFromWindup =
+    input === "special" && followUp(last, "special_action", state.isPowered)?.[0] !== name && !!acts[state.windup];
+  let before = last ? timeUntilNext(last, isFromWindup ? "start_attack" : RECOVER_INTO[input]) : 0;
+  if (isFromWindup) before += inputTime(acts[state.windup], "special_action");
   if (input === "light" || input === "heavy") {
     const windup = acts[state.windup];
     before += inputTime(windup, `${input}_attack`) || inputTime(windup, `${input}_attack_special`);
@@ -69,7 +75,10 @@ function comboStep(weapon, state, input) {
   const powersUp = POWER_UP_KINDS.has(action.k);
   const after = timeUntilNext(action, "start_attack");
   const pick = label => action.p.find(profile => profile.l === label);
-  const isPowered = !powersUp && state.isPowered && !!pick("powered");
+  const isPowered = !powersUp && state.isPowered && (!!pick("powered") || /special/.test(name));
+  let staysPowered = state.isPowered && !(isPowered && weapon.oneSwing);
+  if (powersUp) staysPowered = !state.isPowered;
+  if (action.turns) staysPowered = action.turns === "on";
 
   return {
     step: {
@@ -80,14 +89,14 @@ function comboStep(weapon, state, input) {
       isPowered,
       powersUp,
       turnsOff: powersUp && state.isPowered,
-      profile: powersUp ? null : isPowered ? pick("powered") : action.p[0],
+      profile: powersUp ? null : (isPowered && pick("powered")) || action.p[0],
       isPush: action.k === "push",
       critChance: action.cc || 0,
     },
     state: {
-      windup: action.c.start_attack?.[0] || startingWindup(acts),
+      windup: followUp(action, "start_attack", staysPowered)?.[0] || startingWindup(acts, staysPowered),
       last: name,
-      isPowered: powersUp ? !state.isPowered : state.isPowered && !(isPowered && weapon.oneSwing),
+      isPowered: staysPowered,
     },
   };
 }

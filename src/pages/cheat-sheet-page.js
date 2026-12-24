@@ -3,7 +3,8 @@
 function cheatSheetPage() {
   const { slot, sort, search } = view;
   const isRanged = slot === "ranged";
-  const ratings = weaponRatings();
+  const ratings = ratingsOrWait(slot);
+  if (!ratings) return note("Trying every weapon with every perk and blessing...");
   const rating = weapon => ratings[weapon.id];
 
   const matches = weapon => {
@@ -18,9 +19,18 @@ function cheatSheetPage() {
     .sort((a, b) => rating(b).score[sort] - rating(a).score[sort] || rating(b).raw[sort] - rating(a).raw[sort])
     .filter(matches);
 
+  // The real number one in each column, even if your class can't use it.
+  const everyWeapon = GAME.weapons.filter(weapon => weapon.slot === slot);
+  const bestAt = name => everyWeapon.reduce((a, b) => (rating(b).raw[name] > rating(a).raw[name] ? b : a));
+  const bestRow = [
+    "<b>Best in the game</b><br>any class",
+    ...RATING_NAMES.map(name => `<small>${escapeHtml(weaponName(bestAt(name)))}</small>`),
+    ...["", "", "", ""],
+  ];
+
   const rows = weapons.map(weapon => [
     `<b>${escapeHtml(weapon.family)}</b><br>${escapeHtml(`${weapon.pattern || ""} ${weapon.mark || ""}`)}`,
-    ...RATING_NAMES.map(name => scoreBadge(rating(weapon).score[name])),
+    ...RATING_NAMES.map(name => scoreBadge(rating(weapon).score[name], peakText(rating(weapon).peaks[name]))),
     weapon.dodge ? whole(Math.floor(weapon.dodge[0] + 1e-6)) : "–",
     rating(weapon).burst ? whole(rating(weapon).burst) : "–",
     isRanged
@@ -50,15 +60,22 @@ function cheatSheetPage() {
       )}</label>
       <input type="search" placeholder="Find a weapon or blessing" value="${escapeHtml(search)}" data-setting="search">
     </div>
-    ${note(`${weapons.length} ${slot} weapons ${escapeHtml(currentClass().name)} can equip. The coloured scores go from 1 to 10
-      against every ${slot} weapon in the game, bare, with no talents. Unarmoured and Infested are scored against a horde on
-      the difficulty you picked, the rest against one enemy. Mobility is dodges times how far they go.`)}
-    ${note(`Dodges is how many you get before they start getting shorter. Carapace burst is the best single hit from a powered,
-      revved or special attack, which aren't in the scores.${isRanged ? "" : " Stamina is what the weapon adds to your class's own, for blocking, pushing and sprinting."}`)}
-    ${table(["Weapon", ...RATING_NAMES, "Dodges", "Carapace burst", isRanged ? "Clip / reserve" : "Stamina", ""], rows)}
+    ${note(`${weapons.length} ${slot} weapons ${escapeHtml(currentClass().name)} can equip, scored 1 to 10 against every ${slot}
+      weapon in the game, other classes' included, so a 10 means nothing beats it by more than about 5%. Each score is that weapon at its best: built for exactly that armour, with its best perks, blessings
+      and special mode, every bonus running. <b>Hover a score to see the build.</b>`)}
+    ${note(`Unarmoured and Infested are a horde on the difficulty you picked, with half your swings on heads. The rest are one enemy, all headshots. Mobility is dodges times how far
+      they go. Carapace burst is the best single body hit, with no perks or blessings.${isRanged ? " Reloading counts." : " Stamina is what the weapon adds to your class's own."}`)}
+    ${table(["Weapon", ...RATING_NAMES, "Dodges", "Carapace burst", isRanged ? "Clip / reserve" : "Stamina", ""], [bestRow, ...rows])}
     ${blessingLists(weapons)}
     ${perkList(`<b>${isRanged ? "Ranged" : "Melee"} perks</b>`, slot)}
     ${perkList("<b>Curio perks</b> (same for every class)", "gadget")}`;
+}
+
+// The build behind a score, shown when you hover over it.
+function peakText(peak) {
+  if (!peak?.attack) return "";
+  const names = list => list.map(upgrade => upgrade.name).join(", ");
+  return `${peak.attack.label}\nBlessings: ${names(peak.blessings)}\nPerks: ${names(peak.perks)}`;
 }
 
 function blessingLists(weapons) {

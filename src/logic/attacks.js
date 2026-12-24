@@ -31,36 +31,83 @@ function meleeCombos(weapon) {
     ["light_attack", "Light combo"],
     ["heavy_attack", "Heavy combo"],
   ]) {
-    const steps = comboSteps(weapon.acts, input);
+    const steps = comboSteps(weapon.acts, input, false);
     if (!steps.length) continue;
 
-    const withProfile = kind =>
-      steps.map(({ profiles, ...step }) => ({
+    const withProfile = (kind, from = steps) =>
+      from.map(({ profiles, ...step }) => ({
         ...step,
         profile: profiles.find(p => p.l === kind) || profiles.find(p => p.l === "hit") || profiles[0],
+        saw: sawOf(weapon.acts[step.action], kind === "powered"),
       }));
 
-    combos.push({ label, isCombo: true, swings: withProfile("hit") });
-    if (steps.some(step => step.profiles.some(p => p.l === "powered"))) {
-      combos.push({ label: label + ", powered", isCombo: true, isPowered: true, swings: withProfile("powered") });
+    combos.push({ label, input, isCombo: true, swings: withProfile("hit") });
+    const swings = weapon.oneSwing
+      ? repoweredSwings(weapon, input.replace("_attack", ""))
+      : withProfile("powered", comboSteps(weapon.acts, input, true));
+    const isDifferent = swings.some((swing, index) => swing.profile !== combos.at(-1).swings[index]?.profile);
+    if (swings.length && isDifferent) {
+      const how = weapon.oneSwing ? ", powering up every swing" : ", special on";
+      combos.push({ label: label + how, input, isCombo: true, isPowered: true, swings });
     }
   }
   return combos;
 }
 
+// The sawing after a hit, for weapons that get stuck in: every tick, the last big one, and how long it takes.
+function sawOf(action, isPowered) {
+  const pick = label => action.p.find(profile => profile.l === label);
+  const kind = isPowered && pick("rev tick") ? "rev" : "stick";
+  const tick = pick(kind + " tick");
+  if (!tick || !(isPowered || tick.always)) return null;
+  return { tick, last: pick(kind + " finish") || tick, ticks: tick.cnt || 1, time: tick.dur };
+}
+
+// For specials that only last one swing: special, swing, special, swing, until it loops.
+function repoweredSwings(weapon, input) {
+  if (!weapon.repower) return [];
+
+  const swings = [];
+  const seen = [];
+  let state = comboStart(weapon);
+  while (true) {
+    const special = comboStep(weapon, state, "special");
+    const swing = special && comboStep(weapon, special.state, input);
+    if (!swing?.step.isPowered) return [];
+
+    const next = {
+      action: swing.step.name,
+      time: special.step.before + swing.step.before,
+      profile: swing.step.profile,
+      critChance: swing.step.critChance,
+      saw: sawOf(weapon.acts[swing.step.name], true),
+    };
+    // The very first swing has nothing to recover from, so its time comes from the second go.
+    const loopStart = seen.indexOf(next.action);
+    if (loopStart >= 0) return [next, ...swings.slice(loopStart + 1)];
+    seen.push(next.action);
+    swings.push(next);
+    state = swing.state;
+  }
+}
+
+// Where an input leads. Some weapons chain differently while their special is on.
+const followUp = (action, input, isSpecialOn) => (isSpecialOn && action?.on?.[input]) || action?.c[input];
+
 // Follows windup -> attack -> next windup until it loops, and returns the part that repeats.
-function comboSteps(actions, input) {
+function comboSteps(actions, input, isSpecialOn) {
   const steps = [];
   const windups = [];
-  let windup = firstWindup(actions, input);
+  let windup = (isSpecialOn && actions.action_wield?.on?.start_attack?.[0]) || firstWindup(actions, input);
 
   while (windup && !windups.includes(windup) && actions[windup]) {
     windups.push(windup);
     const [attackName, releaseTime] = actions[windup].c[input] || [];
     const attack = actions[attackName];
-    if (!attack || !attack.c.start_attack || !attack.p.length) break;
+    const next = followUp(attack, "start_attack", isSpecialOn);
+    if (!next || !attack.p.length) break;
 
-    const [nextWindup, chainTime] = attack.c.start_attack;
+    const [nextWindup, chainTime] = next;
     steps.push({
       action: attackName,
       time: releaseTime / actions[windup].ts + chainTime / attack.ts,
@@ -288,6 +335,7 @@ function damageWithReloads(weapon, attack, stats, perSecond) {
 function damagePerSecond(weapon, attack, stats, armour, hit = {}, crowd = 1, enemyMass = 1) {
   let damage = 0;
   let time = 0;
+  let sawing = 0; // attack speed doesn't change how long this takes
 
   for (const swing of attack.swings) {
     const { profile, critChance: attackCrit, hits = 1, sparks } = swing;
@@ -297,19 +345,38 @@ function damagePerSecond(weapon, attack, stats, armour, hit = {}, crowd = 1, ene
     const chance = critChance(stats, weapon, attackCrit);
     const crit = attack.kind === "beam" ? beamCritShare(chance) : chance;
 
-    for (let target = 1; target <= targets; target++) {
+    // Sawing stops the swing in the first enemy, so against a crowd it's only worth it if it hits harder.
+    const saw = crowd === 1 && swing.saw;
+    const most = hit.enemyHealth || Infinity; // damage past this is wasted
+    let freeKills = hit.freeKills || 0;
+    let swingDamage = 0;
+
+    for (let target = 1, enemies = 0; target <= targets && enemies < crowd; target++, enemies++) {
       const details = { ...hit, ranged: attack.ranged, explosion: attack.explosion };
       const normalHit = hitDamage(profile, target, armour, stats, { ...details, crit: false });
       const critHit = hitDamage(profile, target, armour, stats, { ...details, crit: true });
       const roll = lightning ? lightning.rolls[target - 1] : 1;
-      damage += hits * roll * ((1 - crit) * normalHit + crit * critHit);
+      swingDamage += hits * roll * ((1 - crit) * Math.min(normalHit, most) + crit * Math.min(critHit, most));
+      // A free kill uses up no cleave, so the next enemy still takes the hit as if it was the first.
+      if (freeKills > 0 && normalHit >= most) {
+        freeKills--;
+        target--;
+      }
       if (sparks) damage += sparks.hits * hitDamage(sparks.profile, 1, armour, stats, { ...details, crit: false });
     }
+    damage += Math.min(swingDamage, crowd * most);
     if (explodesInEnemy(swing, stats, armour, enemyMass, weapon)) {
       const blastHit = { ...hit, ranged: false, explosion: true, weakspot: false, crit: false };
       damage += hitDamage(swing.blast, 1, armour, stats, { ...blastHit, hitzone: hit.blastHitzone ?? 1 });
     }
+    if (saw) {
+      const sawHit = (part, isCrit) => hitDamage(part, 1, armour, stats, { ...hit, crit: isCrit });
+      const average = part => (1 - crit) * sawHit(part, false) + crit * sawHit(part, true);
+      damage += (saw.ticks - 1) * average(saw.tick) + average(saw.last);
+      sawing += saw.time;
+    }
     time += secondsPerSwing(swing, stats);
   }
+  if (sawing) return damage / (time / attackSpeed(stats, weapon) + sawing);
   return time ? (damage / time) * attackSpeed(stats, weapon) : null;
 }

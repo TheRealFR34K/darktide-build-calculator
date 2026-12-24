@@ -98,6 +98,17 @@ function rememberCurrentBuild() {
 
 /* ---- Drawing ---- */
 
+// Trying every build takes a second or two, so pages show up first and get their scores right after.
+function ratingsOrWait(slot) {
+  if (areRatingsReady(slot)) return weaponRatings(slot);
+  setTimeout(() => {
+    if (areRatingsReady(slot)) return;
+    weaponRatings(slot);
+    draw();
+  }, 30);
+  return null;
+}
+
 function draw() {
   applyDumpStats();
   if (!isPageShown(PAGES[view.tab])) view.tab = "build";

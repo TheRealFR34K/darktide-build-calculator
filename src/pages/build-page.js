@@ -44,11 +44,11 @@ function weaponPicker(hand) {
 
 function weaponOptions(hand, weapon) {
   const chosen = build[hand];
-  const { score } = weaponRatings()[weapon.id];
+  const score = ratingsOrWait(weapon.slot)?.[weapon.id].score;
   const perks = perksFor(weapon.slot);
 
   return `
-    <p class="scores">${RATING_NAMES.map(name => `${name} ${scoreBadge(score[name])}`).join(" ")}</p>
+    <p class="scores">${score ? RATING_NAMES.map(name => `${name} ${scoreBadge(score[name])}`).join(" ") : "Working out scores..."}</p>
     ${dumpStatPicker(hand, weapon)}
     ${[0, 1].map(index => blessingPicker(hand, weapon, index)).join("")}
     ${[0, 1].map(index => perkPicker(hand, perks, index)).join("")}

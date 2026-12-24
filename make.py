@@ -22,6 +22,7 @@ SCRIPTS = [
     "logic/heat.js",
     "logic/stagger.js",
     "logic/combo.js",
+    "logic/peak.js",
     "logic/ratings.js",
     "logic/survival.js",
     "logic/handling.js",

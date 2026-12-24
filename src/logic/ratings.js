@@ -1,17 +1,11 @@
 // The 1 to 10 weapon scores. These are this calculator's own ranking, not the game's.
-// Weapons are compared bare: 80% stats, no talents, no blessings.
+// Each score is the weapon built for exactly that armour (see peak.js), with 80% stats and no talents.
 
 const RATING_NAMES = ["Unarmoured", "Infested", "Flak", "Maniac", "Carapace", "Unyielding", "Mobility"];
 
-// Hordes are Unarmoured or Infested, so those two are scored against a crowd.
-// High Havoc ranks make hordes soak up more cleave, which changes who's best.
-const HORDE_SIZE = 8;
-const GROANER = "chaos_newly_infected";
-const POXWALKER = "chaos_poxwalker";
-
 // Attacks you'd actually repeat. Powered, revved and folded attacks show up in "burst" instead.
 function isMainAttack(weapon, attack) {
-  if (weapon.slot === "melee") return attack.isCombo && !attack.isPowered;
+  if (weapon.slot === "melee") return attack.isCombo;
   if (attack.kind === "hit") return /chain|shoot/.test(attack.label);
   return attack.swings[0].time && attack.kind !== "push" && !/edge|exit/.test(attack.kind);
 }
@@ -22,55 +16,49 @@ function isBurstAttack(weapon, attack) {
   return /rev finish|rev tick|powered|stick/.test(attack.kind || "") || /special/i.test(attack.label);
 }
 
-function rateWeapon(weapon, masses) {
+function rateWeapon(weapon) {
   const attacks = attacksOf(weapon);
   const main = attacks.filter(attack => isMainAttack(weapon, attack));
-  const best = (armour, crowd, mass) =>
-    Math.max(0, ...main.map(attack => damagePerSecond(weapon, attack, {}, armour, {}, crowd, mass) || 0));
 
   const burstHits = attacks
     .filter(attack => isBurstAttack(weapon, attack))
     .flatMap(attack => attack.swings.map(swing => hitDamage(swing.profile, 1, CARAPACE, {})));
 
   const [dodges, dodgeDistance] = weapon.dodge || [0, 0];
+  const peaks = Object.fromEntries(rivals().map(rival => [rival.name, bestBuildAgainst(weapon, main, rival)]));
+  const raw = Object.fromEntries(Object.entries(peaks).map(([name, peak]) => [name, peak.damage]));
+  raw.Mobility = weapon.dodge ? (dodges || 1) * (dodgeDistance || 1) : 0;
   return {
-    raw: {
-      Unarmoured: best(UNARMOURED, HORDE_SIZE, masses.groaner),
-      Infested: best(INFESTED, HORDE_SIZE, masses.poxwalker),
-      Flak: best(FLAK),
-      Unyielding: best(UNYIELDING),
-      Maniac: best(MANIAC),
-      Carapace: best(CARAPACE),
-      Mobility: weapon.dodge ? (dodges || 1) * (dodgeDistance || 1) : 0,
-    },
+    raw,
+    peaks,
     score: {},
     burst: Math.max(0, ...burstHits),
   };
 }
 
-const ratingCache = {}; // horde thickness -> weapon id -> { raw, score, burst }
+const ratingCache = {}; // slot, class crit and horde toughness -> weapon id -> { raw, peaks, score, burst }
 
-// Every weapon's scores on the difficulty you picked.
-function weaponRatings() {
-  const masses = { groaner: enemyMass(enemiesById[GROANER]), poxwalker: enemyMass(enemiesById[POXWALKER]) };
-  return (ratingCache[JSON.stringify(masses)] ??= rateEveryWeapon(masses));
+// Every melee or ranged weapon's scores for your class, on the difficulty you picked.
+function weaponRatings(slot) {
+  return (ratingCache[ratingKey(slot)] ??= rateEveryWeapon(slot));
 }
 
-function rateEveryWeapon(masses) {
-  const ratings = {};
-  for (const weapon of GAME.weapons) ratings[weapon.id] = rateWeapon(weapon, masses);
-  for (const slot of ["melee", "ranged"]) {
-    const sameSlot = GAME.weapons.filter(weapon => weapon.slot === slot).map(weapon => ratings[weapon.id]);
-    for (const name of RATING_NAMES) scoreByPlace(sameSlot, name);
-  }
+const areRatingsReady = slot => !!ratingCache[ratingKey(slot)];
+
+function ratingKey(slot) {
+  const horde = rivals().map(rival => [rival.mass, rival.health]);
+  return JSON.stringify([slot, currentClass().base.crit, horde]);
+}
+
+function rateEveryWeapon(slot) {
+  const weapons = GAME.weapons.filter(weapon => weapon.slot === slot);
+  const ratings = Object.fromEntries(weapons.map(weapon => [weapon.id, rateWeapon(weapon)]));
+  for (const name of RATING_NAMES) scoreAgainstBest(Object.values(ratings), name);
   return ratings;
 }
 
-// A score is the weapon's place among every weapon of its slot, stretched to 1 to 10.
-function scoreByPlace(ratings, name) {
-  const ranked = ratings.map(rating => rating.raw[name]).sort((a, b) => a - b);
-  for (const rating of ratings) {
-    const place = ranked.findIndex(value => value >= rating.raw[name] - 1e-9);
-    rating.score[name] = 1 + Math.round((9 * place) / (ranked.length - 1));
-  }
+// 10 is the best there is, or within 5% of it. 5 is about half as good as the best.
+function scoreAgainstBest(ratings, name) {
+  const best = Math.max(...ratings.map(rating => rating.raw[name]));
+  for (const rating of ratings) rating.score[name] = Math.max(1, Math.round((10 * rating.raw[name]) / best));
 }

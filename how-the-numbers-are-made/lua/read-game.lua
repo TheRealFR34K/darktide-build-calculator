@@ -288,6 +288,58 @@ local function blasts_inside_enemy(damage)
 end
 
 -- Weapon specials that only power up the next swing. The others stay on until you turn them off.
+-- The state the game checks before it allows an attack: standing still, everything ready, special on or off.
+local function standing_ready(special_on)
+  return {
+    inventory_slot_component = { special_active = special_on, num_special_charges = 100, max_num_special_charges = 100 },
+    movement_state_component = { method = "idle" },
+    weapon_action_component = { special_active_at_start = special_on, current_action_name = "none", time_scale = 1 },
+    unit_data_extension = {
+      archetype = function()
+        return { name = "veteran" }
+      end,
+    },
+    weapon_extension = { last_sweep_action_t = -100 },
+    ability_extension = {
+      has_enough_ability_resource = function()
+        return true
+      end,
+    },
+    buff_extension = {
+      has_buff_using_buff_template = function()
+        return false
+      end,
+    },
+  }
+end
+
+UNSURE_FOLLOW_UPS = {}
+-- What an input leads to. When there's a list, the game takes the first one that's allowed.
+local function follow_up(options, actions, special_on)
+  if options.action_name then
+    return options
+  end
+  for _, option in ipairs(options) do
+    local target = actions[option.action_name]
+    local allowed = target and target.action_condition_func
+    if not allowed then
+      return option
+    end
+    local ok, answer = pcall(allowed, target, standing_ready(special_on), nil, 0, 0)
+    if not ok then
+      UNSURE_FOLLOW_UPS[#UNSURE_FOLLOW_UPS + 1] = option.action_name .. ": " .. tostring(answer)
+    elseif answer then
+      return option
+    end
+  end
+end
+
+-- Specials you can switch on again before every swing, with nothing to wait for.
+local REPOWERABLE_SPECIALS = {
+  WeaponSpecialDeactivateAfterNumActivations = true,
+  WeaponSpecialWarpChargedAttacks = true,
+}
+
 ONE_SWING_SPECIALS = {
   WeaponSpecialDeactivateAfterNumActivations = true,
   WeaponSpecialExplodeOnImpact = true,
@@ -354,6 +406,8 @@ function weapon0(name, roll, dump)
   local part_charged = part_charged_shots(t.actions, cr.charge or {})
   W.vents = cooling(t)
   W.oneSwing = ONE_SWING_SPECIALS[t.weapon_special_class]
+  W.repower = REPOWERABLE_SPECIALS[t.weapon_special_class]
+  W.staysOn = t.weapon_special_class == "WeaponSpecialActivateToggle" or nil
   for an, a in pairs(t.actions) do
     local charge_level = part_charged[an] or 1
     local x = { k = a.kind, p = {}, si = type(a.start_input) == "string" and a.start_input or nil }
@@ -428,7 +482,7 @@ function weapon0(name, roll, dump)
         add(
           k:find("special") and "rev tick" or "stick tick",
           s.damage.damage_profile,
-          { cnt = isn(s.damage.instances), dur = isn(s.duration) }
+          { cnt = isn(s.damage.instances), dur = isn(s.duration), always = s.always_sticky or nil }
         )
         add(k:find("special") and "rev finish" or "stick finish", s.damage.last_damage_profile)
       end
@@ -517,18 +571,26 @@ function weapon0(name, roll, dump)
       add("blast", a.explosion_template.close_damage_profile)
       add("blast edge", a.explosion_template.damage_profile)
     end
-    local c = {}
-    for k, v in pairs(a.allowed_chain_actions or {}) do
-      if type(v) == "table" then
-        if not v.action_name and v[1] then
-          v = v[1]
+    -- Where each input leads, and (in x.on) what's different while the special is on.
+    x.c = {}
+    for input, options in pairs(a.allowed_chain_actions or {}) do
+      if type(options) == "table" then
+        local off = follow_up(options, t.actions, false)
+        local on = follow_up(options, t.actions, true)
+        if off then
+          x.c[input] = { off.action_name, isn(off.chain_time) or 0 }
         end
-        if v.action_name then
-          c[k] = { v.action_name, isn(v.chain_time) or 0 }
+        if on and on ~= off then
+          x.on = x.on or {}
+          x.on[input] = { on.action_name, isn(on.chain_time) or 0 }
         end
       end
     end
-    x.c = c
+    if a.toggle_special_on_during_sweep then
+      x.turns = "on"
+    elseif a.toggle_special_off_during_sweep then
+      x.turns = "off"
+    end
     W.acts[an] = x
   end
   local function first(tbl)
@@ -630,6 +692,20 @@ function weapon0(name, roll, dump)
     end
     if #I > 0 then
       W.inb = I
+    end
+    -- A special that blesses the weapon gives you these for a while.
+    for _, action in pairs(t.actions) do
+      local blessing = type(action.buff_to_add) == "string" and BT[action.buff_to_add]
+      if blessing and blessing.conditional_stat_buffs then
+        W.blessed = {}
+        for stat, value in pairs(blessing.conditional_stat_buffs) do
+          local kind = BS.stat_buff_types and BS.stat_buff_types[stat]
+          W.blessed[#W.blessed + 1] = { s = stat, v = value, b = action.buff_to_add, ty = kind, k = "cond" }
+        end
+        table.sort(W.blessed, function(a, b)
+          return a.s < b.s
+        end)
+      end
     end
   end
   local rl = t.reload_template

@@ -20,9 +20,9 @@ const card = (title, body, className = "") => `<section class="card ${className}
 
 const note = text => `<p class="note">${text}</p>`;
 
-const scoreBadge = score => {
+const scoreBadge = (score, details = "") => {
   const level = score >= 8 ? "high" : score >= 5 ? "medium" : "low";
-  return `<span class="score ${level}">${score}</span>`;
+  return `<span class="score ${level}" title="${escapeHtml(details)}">${score}</span>`;
 };
 
 // Shows the number without buffs, plus the one with them when it's different.

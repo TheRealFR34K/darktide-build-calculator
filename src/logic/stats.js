@@ -34,6 +34,8 @@ function addWeaponSources(hand, add) {
     add(`i${hand}:${effect.b}`, `${weapon.family}, built in (${effect.how})`, "", [buff]);
   }
 
+  if (weapon.blessed) add(`b${hand}`, `${weapon.family}, blessed with its special`, "", weapon.blessed, slot);
+
   // The export marks "one stack per round fired" as 100 stacks. The clip is the real limit.
   const limitToClip = buff =>
     buff.m === 100 && weapon.clip ? { ...buff, m: Math.max(1, Math.ceil(weapon.clip) - 1) } : buff;
