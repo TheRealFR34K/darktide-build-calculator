@@ -44,7 +44,7 @@ function weaponPicker(hand) {
 
 function weaponOptions(hand, weapon) {
   const chosen = build[hand];
-  const { score } = weaponRatings[weapon.id];
+  const { score } = weaponRatings()[weapon.id];
   const perks = perksFor(weapon.slot);
 
   return `

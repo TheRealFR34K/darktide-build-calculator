@@ -30,6 +30,12 @@ const view = {
   showHits: false,
   tickStacks: {},
 
+  // Enemy stagger
+  midAttack: false,
+  tougherStagger: false,
+  showExtraStagger: false,
+  combo: ["light", "light", "heavy"],
+
   // Enemy damage on me
   attacker: "Crusher",
   attack: null,
@@ -47,7 +53,7 @@ const view = {
 
   // Cheat sheet
   slot: "melee",
-  sort: "Horde",
+  sort: "Infested",
   search: "",
 };
 
@@ -57,6 +63,7 @@ const PAGES = {
   stim: { name: "Stim lab", draw: () => talentPage(true), isShown: () => !!currentClass().stim },
   dealt: { name: "Damage I deal", draw: damageDealtPage },
   taken: { name: "Enemy damage on me", draw: damageTakenPage },
+  stagger: { name: "Enemy stagger", draw: staggerPage },
   back: { name: "Toughness", draw: toughnessPage },
   sheet: { name: "Cheat sheet", draw: cheatSheetPage },
 };
@@ -294,6 +301,8 @@ const REDRAW_ACTIONS = {
   "clear-stimm": () => (build.stim = []),
   "all-off": () => (build.on = {}),
   "all-on": maxAllBuffs,
+  "combo-undo": () => view.combo.pop(),
+  "combo-clear": () => (view.combo = []),
 };
 const OTHER_ACTIONS = { save: saveBuild, delete: deleteBuild, copy: copyCode, paste: pasteCode };
 
@@ -314,13 +323,16 @@ function useWeapon(id) {
 document.addEventListener("click", ({ target }) => {
   const button = target.closest("button");
   if (!button) return;
-  const { tab, weapon, node, stimm, action } = button.dataset;
+  const { tab, weapon, node, stimm, action, combo } = button.dataset;
 
   if (tab) {
     view.tab = tab;
     draw();
   } else if (weapon) {
     useWeapon(weapon);
+  } else if (combo) {
+    view.combo.push(combo);
+    draw();
   } else if (node) {
     clickTalent(node, stimm === "1");
   } else if (REDRAW_ACTIONS[action]) {

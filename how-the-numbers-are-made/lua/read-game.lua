@@ -59,6 +59,78 @@ end
 local function isn(x)
   return type(x) == "number" and x or nil
 end
+local STAGGER = require("scripts/settings/damage/stagger_settings")
+
+-- What an attack does to an enemy's balance, apart from its strength.
+local function stagger_rules(p, lv)
+  local function rolled(field)
+    if type(p[field]) ~= "table" then
+      return p[field]
+    end
+    return DP.lerp_damage_profile_entry(p[field], DP.lerp_value_from_path(lv, field))
+  end
+  return {
+    kind = p.stagger_category,
+    always = p.stagger_override,
+    push = p.is_push and true or nil,
+    pierces = p.ignore_stagger_reduction and true or nil,
+    carry = rolled("accumulative_stagger_strength_multiplier"),
+    extraTime = rolled("stagger_duration_modifier"),
+    optIn = p.opt_in_stagger_duration_multiplier and true or nil,
+    resist = isn(p.stagger_resistance_modifier),
+    resistHead = isn(p.weakspot_stagger_resistance_modifier),
+    never = p.no_stagger_breed_tags,
+    longer = isn(p.duration_scale_bonus),
+    shield = isn(p.shield_multiplier),
+    throughShield = p.ignore_shield and true or nil,
+  }
+end
+
+local BREED_ACTIONS = require("scripts/settings/breed/breed_actions")
+
+-- Enemies are harder to stagger in the middle of some attacks. This is the hardest it gets, for each kind of stagger.
+local function balance_mid_attack(id)
+  local hardest = {}
+  local function raise(kind, reduction)
+    hardest[kind] = math.max(hardest[kind] or 0, reduction)
+  end
+  for name, action in pairs(BREED_ACTIONS[id] or {}) do
+    if type(action) == "table" and (name:find("attack") or name:find("shoot")) then
+      for kind, reduction in pairs(action.stagger_type_reduction or {}) do
+        raise(kind, reduction)
+      end
+      if action.stagger_reduction then
+        raise("any", action.stagger_reduction)
+      end
+    end
+  end
+  return next(hardest) and hardest or nil
+end
+
+-- How easily an enemy loses its balance.
+local function balance(b)
+  local thresholds = {}
+  for kind, default in pairs(STAGGER.default_stagger_thresholds) do
+    thresholds[kind] = b.stagger_thresholds and b.stagger_thresholds[kind] or default
+  end
+  return {
+    at = thresholds,
+    lasts = b.stagger_durations,
+    resist = b.stagger_resistance,
+    melee = b.stagger_reduction,
+    ranged = b.stagger_reduction_ranged,
+    head = b.weakspot_stagger_reduction,
+    carry = b.ignore_stagger_accumulation and 0 or b.accumulative_stagger_multiplier,
+    carryHead = b.only_accumulate_stagger_on_weakspot and true or nil,
+    tougher = b.reverse_stagger_count and true or nil,
+    pushed = b.always_stagger_on_melee_push and true or nil,
+    decay = b.stagger_pool_decay_time,
+    delay = b.stagger_pool_decay_delay,
+    midAttack = balance_mid_attack(b.name),
+    immune = b.stagger_immune_times,
+  }
+end
+
 -- one attack profile, resolved at the given stat rolls
 function prof(p, lv, pl, ranged)
   lv = lv or {}
@@ -74,6 +146,7 @@ function prof(p, lv, pl, ranged)
     car = p.count_as_ranged_attack and true or nil,
     ih = p.ignore_hitzone_multiplier and true or p.ignore_hitzone_multipliers_breed_tags or nil,
   }
+  o.sg = stagger_rules(p, lv)
   local tg = p.targets or {}
   local n = math.min(math.max(#tg + 2, 4), 8)
   for i = 1, n do
@@ -101,6 +174,16 @@ function prof(p, lv, pl, ranged)
       e.cf = {}
     else
       e.d = D(nil)
+    end
+    local function impact(d)
+      return DP.power_distribution_from_power_level(pl * plm, "impact", p, ts, false, d, "unarmored", lv) / 10000 * 20
+    end
+    e.i = impact(ranged and 0 or nil)
+    e.ia = {}
+    e.ic = {}
+    for j, a in ipairs(TA) do
+      e.ia[j] = DP.armor_damage_modifier("impact", p, ts, lv, a, false, ranged and 0 or nil)
+      e.ic[j] = DP.armor_damage_modifier("impact", p, ts, lv, a, true, ranged and 0 or nil)
     end
     for j, a in ipairs(TA) do
       e.a[j] = DP.armor_damage_modifier("attack", p, ts, lv, a, false, ranged and 0 or nil, false, nil)
@@ -204,6 +287,16 @@ local function blasts_inside_enemy(damage)
   return found
 end
 
+-- Weapon specials that only power up the next swing. The others stay on until you turn them off.
+ONE_SWING_SPECIALS = {
+  WeaponSpecialDeactivateAfterNumActivations = true,
+  WeaponSpecialExplodeOnImpact = true,
+  WeaponSpecialExplodeOnImpactCooldown = true,
+  WeaponSpecialSelfDisorientation = true,
+  WeaponSpecialShovels = true,
+  WeaponSpecialWarpChargedAttacks = true,
+}
+
 ERR = {}
 function weapon(name, roll, dump)
   local W = weapon0(name, roll, dump)
@@ -260,6 +353,7 @@ function weapon0(name, roll, dump)
   end
   local part_charged = part_charged_shots(t.actions, cr.charge or {})
   W.vents = cooling(t)
+  W.oneSwing = ONE_SWING_SPECIALS[t.weapon_special_class]
   for an, a in pairs(t.actions) do
     local charge_level = part_charged[an] or 1
     local x = { k = a.kind, p = {}, si = type(a.start_input) == "string" and a.start_input or nil }
@@ -993,6 +1087,7 @@ function breeds()
           }
         end)() or nil,
         boss = b.is_boss and true or nil,
+        balance = balance(b),
       }
     end
   end
@@ -1290,4 +1385,122 @@ function debf(id)
     end
   end
   return r
+end
+
+-- Which staggers each kind of attack can cause, weakest first.
+function stagger_settings()
+  return { kinds = STAGGER.stagger_categories, impact = STAGGER.stagger_impact_comparison }
+end
+
+-- Some missions make common enemies much harder to stagger.
+function tougher_balance()
+  local overrides = require("scripts/settings/mutator/templates/mutator_stagger_overrides_templates")
+  return overrides.mutator_higher_stagger_thresholds.stagger_overrides.stagger_thresholds
+end
+
+-- Every attack with a stagger of its own on these weapons.
+local function staggering_attacks(names)
+  local found = {}
+  for _, id in ipairs(names) do
+    local weapon = WT[id]
+    local bars = {}
+    for bar in pairs(weapon.base_stats or {}) do
+      bars[#bars + 1] = { name = bar, value = 0.8 }
+    end
+    local rolls = TW.calculate_lerp_values(weapon, bars, {}, {}, {}).damage
+    for action_name, action in pairs(weapon.actions) do
+      local fire = action.fire_configuration
+      local shot = fire and fire.hit_scan_template
+      local profile, kind = action.damage_profile, "melee"
+      if action.kind == "push" then
+        profile, kind = action.inner_damage_profile, "push"
+      elseif shot and shot.damage and action.kind == "shoot_hit_scan" and not action.charge_template then
+        profile, kind = shot.damage.impact.damage_profile, "ranged"
+      end
+      if type(profile) == "table" and profile.targets and profile.stagger_category then
+        local roll = rolls[action_name]
+        found[#found + 1] = {
+          weapon = id,
+          action = action_name,
+          profile = profile,
+          kind = kind,
+          power = shot and shot.power_level or action.power_level or 500,
+          rolls = roll and (roll[profile.name] or roll) or {},
+        }
+      end
+    end
+  end
+  table.sort(found, function(a, b)
+    return a.weapon .. a.action < b.weapon .. b.action
+  end)
+  return found
+end
+
+-- Random hits with the game's own stagger answers, for the tests.
+function stagger_cases(weapons, enemies, count)
+  local calculate = require("scripts/utilities/attack/stagger_calculation").calculate
+  local armours = { "unarmored", "armored", "resistant", "berserker", "super_armor", "disgustingly_resilient" }
+  local bonuses = {
+    melee = { "melee_impact_modifier", "melee_weakspot_impact_modifier", "melee_power_level_modifier" },
+    push = { "push_impact_modifier" },
+    ranged = { "ranged_impact_modifier", "ranged_power_level_modifier" },
+  }
+  local always = { "impact_modifier", "power_level_modifier" }
+  local attacks, cases = staggering_attacks(weapons), {}
+
+  math.randomseed(23)
+  for _ = 1, count do
+    local attack, enemy = attacks[math.random(#attacks)], enemies[math.random(#enemies)]
+    local stats = {}
+    for _, list in ipairs({ always, bonuses[attack.kind] }) do
+      for _, stat in ipairs(list) do
+        if math.random() < 0.4 then
+          stats[stat] = 1 + math.random(1, 100) / 100
+        end
+      end
+    end
+    if math.random() < 0.3 then
+      stats.stagger_weakspot_reduction_modifier = math.random(1, 9) / 10
+    end
+    local case = {
+      balance = true,
+      weapon = attack.weapon,
+      action = attack.action,
+      kind = attack.kind,
+      enemy = enemy,
+      armour = math.random(1, 6),
+      weakspot = math.random() < 0.4,
+      crit = math.random() < 0.3,
+      count = math.random(0, 3),
+      pool = math.random() < 0.5 and math.random(1, 40) or 0,
+      stats = stats,
+    }
+    local rolls, profile = attack.rolls, attack.profile
+    local targets = rolls.targets
+    rolls.current_target_settings_lerp_values = targets and (targets[1] or targets.default_target) or {}
+    local stagger, _, length, _, strength = calculate(
+      profile,
+      DP.target_settings(profile, 1),
+      rolls,
+      attack.power,
+      1,
+      BR[enemy],
+      case.crit,
+      false,
+      false,
+      case.weakspot,
+      attack.kind == "ranged" and 0 or nil,
+      nil,
+      case.count,
+      attack.kind,
+      armours[case.armour],
+      nil,
+      case.pool,
+      {},
+      stats
+    )
+    case.stagger, case.length, case.strength = stagger, length, strength
+    cases[#cases + 1] = case
+  end
+  return cases
 end

@@ -432,6 +432,7 @@ def main(data, source):
         "bosses": game.ask("bosses"),
         "maelstrom": game.ask("maelstrom"),
         "rotten": game.ask("rotten_armour"),
+        "stagger": {**game.ask("stagger_settings"), "tougher": game.ask("tougher_balance")},
         "marks": read_marks(game, game.ask("blight_marks")),
         "event": read_event(game, in_play["live_event"]),
         "ver": game_version(source),
@@ -441,6 +442,12 @@ def main(data, source):
     cases = damage_cases(game, {weapon["tmpl"] for weapon in weapons})
     result["ticks"] = sorted(result["ticks"], key=lambda tick: tick["n"])
     ticking = tick_cases(game, result["grenades"])
+    staggering = game.ask(
+        "stagger_cases",
+        game.lua.table(*sorted(weapon["tmpl"] for weapon in weapons)),
+        game.lua.table(*sorted(enemy["id"] for enemy in result["breeds"] if enemy["balance"].get("lasts"))),
+        2000,
+    )
 
     errors = game.errors()
     for name, error in list(errors.items())[:25]:
@@ -453,7 +460,7 @@ def main(data, source):
         "enemies",
         len(result["breeds"]),
         "test hits",
-        len(cases) + len(ticking),
+        len(cases) + len(ticking) + len(staggering),
     )
     if errors:
         sys.exit(f"{len(errors)} errors")
@@ -463,7 +470,7 @@ def main(data, source):
 
     save("game.json", json.dumps(result, ensure_ascii=False))
     save("hidden.json", json.dumps(hidden, ensure_ascii=False))
-    save("damage-cases.json", "[\n" + ",\n".join(map(json.dumps, cases + ticking)) + "\n]\n")
+    save("damage-cases.json", "[\n" + ",\n".join(map(json.dumps, cases + ticking + staggering)) + "\n]\n")
 
 
 if __name__ == "__main__":

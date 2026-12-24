@@ -10,6 +10,7 @@ Build planner and damage calculator for Warhammer 40,000: Darktide, for every cl
 
 - Full talent trees, weapons, marks, blessings, perks and curios for each class
 - Your damage against any enemy, including brittle, marked, staggered or burning ones
+- What staggers any enemy, for how long, and a combo builder for your melee weapon
 - Bleed, burn, grenades, full Meltagun beams, Plasma Gun heat, and damage per second with reloads and venting counted
 - Maelstrom and Havoc modifiers, Blight Marks, and the live event
 - What enemies do to you, on any difficulty or Havoc rank
@@ -33,7 +34,7 @@ You don't have to take anyone's word for it:
 
 | Folder | What's in it |
 |---|---|
-| `src/logic` | The math: damage, toughness, talents, recharge |
+| `src/logic` | The math: damage, stagger, toughness, talents, recharge |
 | `src/pages` | What each tab shows |
 | `data` | Every number from the game ([what the fields mean](docs/data-format.md)) |
 | `tests` | Checks against the game's own damage code |
@@ -44,9 +45,9 @@ After changing something, run `python make.py`, then `node tests/run.js`. There'
 
 ## Where the numbers come from
 
-They're read from the [public Darktide source code dump](https://github.com/Aussiemon/Darktide-Source-Code), version 1.14.3. The tests compare the calculator with the game's own damage code on 3,000 random hits, ticks and blasts, and it matches on all of them.
+They're read from the [public Darktide source code dump](https://github.com/Aussiemon/Darktide-Source-Code), version 1.14.3. The tests compare the calculator with the game's own damage and stagger code on 5,000 random hits, ticks and blasts, and it matches on all of them.
 
-The Meltagun, Plasma Guns, bolt weapons and Electrokinetic staff were also measured in the Psykhanium, and the tests include those shots. The blessing lists are the ones Hadron shows. Damage you take uses the game's formulas, but hasn't been measured in game.
+The Meltagun, Plasma Guns, bolt weapons and Electrokinetic staff were also measured in the Psykhanium, and the tests include those shots. The blessing lists are the ones Hadron shows. Damage you take uses the game's formulas, but hasn't been measured in game. Neither have combo times or stagger.
 
 The scripts that read the numbers also need files from an installed copy of the game, which aren't included.
 

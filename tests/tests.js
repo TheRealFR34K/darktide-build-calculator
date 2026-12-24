@@ -13,6 +13,8 @@ function runTests(damageCases, { skipKnownNumbers = false } = {}) {
   if (!skipKnownNumbers) testKnownNumbers(check, isClose);
   testTalentRules(check);
   testEveryPage(check);
+  testEveryCombo(check);
+  if (!skipKnownNumbers) testComboTiming(check, isClose);
   if (!skipKnownNumbers) testRealMeltagunShots(check);
   if (!skipKnownNumbers) testRealPlasmaShots(check);
   if (!skipKnownNumbers) testRealBoltShots(check);
@@ -30,9 +32,30 @@ const useBuild = (classId, changes = {}) => {
 };
 const talentId = talent => currentClass().nodes.find(node => node.t === talent).id;
 
+// A random hit, with the stagger the game's own code gave for it.
+function testStagger(test, check) {
+  const label = { push: "push", ranged: "shot", melee: "hit" }[test.kind];
+  const profile = baseWeapons[test.weapon].acts[test.action].p.find(option => option.l === label);
+  const result = staggerFrom(profile, 1, enemiesById[test.enemy], test.armour - 1, test.stats, test);
+  const name = `Stagger: ${test.weapon} ${test.action} on ${test.enemy}`;
+  check(result.kind === (test.stagger || null), `${name} gave ${result.kind}, the game says ${test.stagger}`);
+
+  const strength = result.kind ? result.strength : result.left;
+  const error = Math.abs(strength - test.strength) / Math.max(1, Math.abs(test.strength));
+  check(error < 0.002, `${name} had strength ${strength}, the game says ${test.strength}`);
+  if (test.length) {
+    const force = (test.length - 0.8) / 0.4;
+    check(Math.abs(result.force - force) < 0.002, `${name} had force ${result.force}, the game says ${force}`);
+  }
+}
+
 // Each case is a random hit, with the damage the game's own code gave for it.
 function testDamageFormula(cases, check) {
   for (const test of cases) {
+    if (test.balance) {
+      testStagger(test, check);
+      continue;
+    }
     if (test.tick || test.grenade) {
       testTickOrBlast(test, check);
       continue;
@@ -328,6 +351,40 @@ function testTalentRules(check) {
 }
 
 // Draws every page for every class, empty and with everything on, looking for broken text.
+// Toggling a chainsword takes 0.4 s, then holding a heavy takes 0.5 s.
+function testComboTiming(check, isClose) {
+  useBuild("veteran");
+  changeWeapon("m", "chainsword_p1_m1");
+  applyDumpStats();
+  const [light, special, heavy] = comboStepsFor(equipped("m"), ["light", "special", "heavy"]).steps;
+  check(light.before === 0, `Combo: the first light waited ${light.before} s`);
+  check(isClose(special.before, 0.45 / 1.02), `Combo: the special came ${special.before} s after the light`);
+  check(isClose(heavy.before, 0.9), `Combo: the heavy came ${heavy.before} s after the special`);
+}
+
+// Every melee weapon has to be able to do a long mixed combo without breaking.
+function testEveryCombo(check) {
+  const inputs = ["light", "special", "light", "heavy", "special", "heavy", "push", "follow", "light", "heavy"];
+  for (const weapon of GAME.weapons.filter(option => option.slot === "melee")) {
+    useBuild(weapon.cls[0]);
+    changeWeapon("m", weapon.id);
+    applyDumpStats();
+    const { steps } = comboStepsFor(equipped("m"), inputs);
+    const enemy = enemiesById.renegade_executor;
+    const stats = totalStats("melee", true);
+    const combo = playCombo(equipped("m"), steps, {
+      enemy,
+      health: Infinity,
+      armour: FLAK,
+      stats,
+      hitOn: {},
+      staggerHit: {},
+    });
+    check(steps.length >= 8, `Combo: ${weapon.id} only did ${steps.map(step => step.name)}`);
+    check(combo.total > 0 && combo.time > 0 && isFinite(combo.total + combo.time), `Combo: ${weapon.id} broke`);
+  }
+}
+
 function testEveryPage(check) {
   const broken = /.{0,40}\b(NaN|undefined|null|Infinity|\[object)\b.{0,20}/;
   for (const classId of CLASS_IDS) {
