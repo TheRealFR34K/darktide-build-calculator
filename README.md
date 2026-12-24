@@ -1,5 +1,7 @@
 # FR34K's Darktide Build Calculator
 
+**[Open the calculator](https://therealfr34k.github.io/darktide-build-calculator/)** (runs in your browser, nothing to download)
+
 Build planner and damage calculator for Warhammer 40,000: Darktide, for every class, from Uprising to Havoc 40.
 
 ![The Build tab](screenshot.png)
@@ -12,7 +14,7 @@ Build planner and damage calculator for Warhammer 40,000: Darktide, for every cl
 - Toughness, stamina, ability recharge, revive speed and more
 - The hidden details behind talents and blessings: triggers, timers, stack limits
 
-**To use it:** open [`index.html`](index.html) here on GitHub, press the download button (top right of the file), then double-click the file you downloaded. It opens in your browser. That's the whole thing.
+Want your own copy? Get it from the [latest release](https://github.com/TheRealFR34K/darktide-build-calculator/releases/latest) and double-click it. It works offline.
 
 ## Is it safe?
 
