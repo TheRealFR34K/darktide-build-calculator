@@ -337,8 +337,21 @@ end
 -- Specials you can switch on again before every swing, with nothing to wait for.
 local REPOWERABLE_SPECIALS = {
   WeaponSpecialDeactivateAfterNumActivations = true,
+  WeaponSpecialExplodeOnImpact = true,
+  WeaponSpecialSelfDisorientation = true,
+  WeaponSpecialShovels = true,
   WeaponSpecialWarpChargedAttacks = true,
 }
+
+-- Seconds you can't act after a powered Thunder Hammer hit.
+local function self_stun(action, weapon)
+  if weapon.weapon_special_class ~= "WeaponSpecialSelfDisorientation" then
+    return nil
+  end
+  local kind = action.disorientation_type or weapon.weapon_special_tweak_data.disorientation_type
+  return kind
+    and require("scripts/settings/damage/disorientation_settings").disorientation_templates[kind].stun.stun_duration
+end
 
 ONE_SWING_SPECIALS = {
   WeaponSpecialDeactivateAfterNumActivations = true,
@@ -408,6 +421,10 @@ function weapon0(name, roll, dump)
   W.oneSwing = ONE_SWING_SPECIALS[t.weapon_special_class]
   W.repower = REPOWERABLE_SPECIALS[t.weapon_special_class]
   W.staysOn = t.weapon_special_class == "WeaponSpecialActivateToggle" or nil
+  local special = t.weapon_special_tweak_data or {}
+  if t.weapon_special_class == "WeaponSpecialExplodeOnImpactCooldown" then
+    W.specialCooldown = special.cooldown + special.active_duration
+  end
   for an, a in pairs(t.actions) do
     local charge_level = part_charged[an] or 1
     local x = { k = a.kind, p = {}, si = type(a.start_input) == "string" and a.start_input or nil }
@@ -424,6 +441,7 @@ function weapon0(name, roll, dump)
       x.fd = isn(h.fire_rate.fire_delay)
       x.ms = isn(h.fire_rate.max_shots)
     end
+    x.cost = a.activate_special and isn(a.ability_resource_cost) or nil
     x.ammo = isn(a.ammunition_usage)
     if a.ammunition_usage_min and a.ammunition_usage_max then
       x.ammo =
@@ -461,6 +479,21 @@ function weapon0(name, roll, dump)
       add("hit", a.damage_profile, nil, nil)
     end
     add("powered", a.damage_profile_special_active)
+    -- Some weapons hit harder with the hit that stops the swing.
+    local normal, powered = a.damage_profile, a.damage_profile_special_active
+    local stop, powered_stop = a.damage_profile_on_abort, a.damage_profile_special_active_on_abort
+    if stop and stop ~= normal then
+      add("stopping hit", stop)
+    end
+    if powered_stop and powered_stop ~= powered then
+      add("powered stopping hit", powered_stop)
+      x.stopsOn = a.force_abort_breed_tags_special_active
+    end
+    local blast = (a.weapon_special_tweak_data or special).explosion_template
+    if a.damage_profile_special_active and blast then
+      add("power blast", blast.close_damage_profile, nil, nil, blast.static_power_level)
+    end
+    x.stun = a.damage_profile_special_active and self_stun(a, t)
     -- Blitzes use the same kind of action but have no burst, so only the staff matches this.
     if a.kind == "chain_lightning" and a.damage_profile and a.stop_time then
       local small_hits = BT[a.target_buff]
@@ -555,6 +588,11 @@ function weapon0(name, roll, dump)
       then
         add("flame", f.flamer_gas_template.damage.impact.damage_profile, nil, true)
       end
+    end
+    -- What the gun fires instead while its special is on.
+    local second_mode = a.fire_special_configuration and a.fire_special_configuration.hit_scan_template
+    if second_mode then
+      add("special shot", second_mode.damage.impact.damage_profile, nil, true, second_mode.power_level)
     end
     if type(a.projectile_template) == "table" and a.kind == "spawn_projectile" and not an:find("grenade_ability") then
       local pd = a.projectile_template.damage
@@ -671,6 +709,16 @@ function weapon0(name, roll, dump)
       ogryn_pick_axe_weapon_special_debuff = "special attack hits",
     }
     for _, n in ipairs(t.buffs and t.buffs.on_equip or {}) do
+      local darts = BT[n]
+      if type(darts) == "table" and rawget(darts, "special_disabled_hit_debuffs") then
+        W.poison = {
+          tick = darts.special_disabled_hit_debuffs[1],
+          stacks = darts.number_of_dots,
+          specialStacks = darts.number_of_dots_special,
+          critStacks = darts.extra_dots_crit,
+          weakspotStacks = darts.extra_dots_weakspots,
+        }
+      end
       local b = BT[n]
       if type(b) == "table" then
         local d = b.target_buff_data

@@ -47,7 +47,7 @@ const areRatingsReady = slot => !!ratingCache[ratingKey(slot)];
 
 function ratingKey(slot) {
   const horde = rivals().map(rival => [rival.mass, rival.health]);
-  return JSON.stringify([slot, currentClass().base.crit, horde]);
+  return JSON.stringify([slot, currentClass().base.crit, build.cls === "psyker", horde]);
 }
 
 function rateEveryWeapon(slot) {

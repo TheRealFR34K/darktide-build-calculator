@@ -24,7 +24,7 @@ const startingWindup = (actions, isSpecialOn = false) =>
 function nextAction(weapon, state, input) {
   const { acts } = weapon;
   const windup = acts[state.windup];
-  const chainTo = name => followUp(acts[state.last], name, state.isPowered)?.[0];
+  const chainTo = name => followUp(acts[state.last] || acts.action_wield, name, state.isPowered)?.[0];
   switch (input) {
     case "light":
     case "heavy":
@@ -57,17 +57,22 @@ function comboStep(weapon, state, input) {
   const last = acts[state.last];
   // Some specials are done partway through winding up a normal attack.
   const isFromWindup =
-    input === "special" && followUp(last, "special_action", state.isPowered)?.[0] !== name && !!acts[state.windup];
+    input === "special" &&
+    followUp(last || acts.action_wield, "special_action", state.isPowered)?.[0] !== name &&
+    !!acts[state.windup];
   let before = last ? timeUntilNext(last, isFromWindup ? "start_attack" : RECOVER_INTO[input]) : 0;
   if (isFromWindup) before += inputTime(acts[state.windup], "special_action");
+  let windupTime = 0;
   if (input === "light" || input === "heavy") {
     const windup = acts[state.windup];
-    before += inputTime(windup, `${input}_attack`) || inputTime(windup, `${input}_attack_special`);
+    windupTime = inputTime(windup, `${input}_attack`) || inputTime(windup, `${input}_attack_special`);
+    before += windupTime;
   } else if (input === "push") {
     before += inputTime(acts.action_block, "push");
   }
   if (acts[name].k === "windup") {
-    before += inputTime(acts[name], "light_attack_special");
+    windupTime = inputTime(acts[name], "light_attack_special");
+    before += windupTime;
     [name] = acts[name].c.light_attack_special;
   }
 
@@ -86,10 +91,12 @@ function comboStep(weapon, state, input) {
       label: COMBO_INPUTS[input],
       before,
       after,
+      windup: windupTime,
       isPowered,
       powersUp,
       turnsOff: powersUp && state.isPowered,
       profile: powersUp ? null : (isPowered && pick("powered")) || action.p[0],
+      ...stoppingHit(action, isPowered),
       isPush: action.k === "push",
       critChance: action.cc || 0,
     },
@@ -132,14 +139,17 @@ function playCombo(weapon, steps, { enemy, health, armour, stats, hitOn, stagger
     if (step.profile) {
       const level = isStaggeredAt(balance, at) ? Math.min(staggerLevel(balance.kind), 3) : 0;
       const hit = { ...hitOn, stagger: level };
+      const cleave = enemiesHit(step.profile, stats, enemyMass(enemy), weapon);
+      const isStopped = step.stop && (cleave === 1 || stopsSwing(step, bodyArmour(enemy), enemy.tg));
+      const landed = isStopped ? step.stop : step.profile;
       const chance = critChance(stats, weapon, step.critChance);
       damage =
-        (1 - chance) * hitDamage(step.profile, 1, armour, stats, hit) +
-        chance * hitDamage(step.profile, 1, armour, stats, { ...hit, crit: true });
-      if (step.profile.sg?.kind && canStagger(enemy)) {
+        (1 - chance) * hitDamage(landed, 1, armour, stats, hit) +
+        chance * hitDamage(landed, 1, armour, stats, { ...hit, crit: true });
+      if (landed.sg?.kind && canStagger(enemy)) {
         const wasUntil = Math.max(balance.until, at);
         const kind = step.isPush ? "push" : "melee";
-        const attack = { profile: step.profile, enemy, armour: bodyArmour(enemy), stats, hit: { ...staggerHit, kind } };
+        const attack = { profile: landed, enemy, armour: bodyArmour(enemy), stats, hit: { ...staggerHit, kind } };
         stagger = hitBalance(balance, at, attack);
         if (stagger.worked) staggered += Math.max(0, balance.until - wasUntil);
       }

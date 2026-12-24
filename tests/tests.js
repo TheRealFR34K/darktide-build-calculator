@@ -15,6 +15,8 @@ function runTests(damageCases, { skipKnownNumbers = false } = {}) {
   testEveryPage(check);
   testEveryCombo(check);
   if (!skipKnownNumbers) testPeaks(check);
+  if (!skipKnownNumbers) testThunderHammers(check);
+  testAlternateModes(check, isClose);
   if (!skipKnownNumbers) testComboTiming(check, isClose);
   if (!skipKnownNumbers) testRealMeltagunShots(check);
   if (!skipKnownNumbers) testRealPlasmaShots(check);
@@ -372,6 +374,65 @@ function testPeaks(check) {
   const axe = weaponRatings("melee").combataxe_p2_m1;
   const blessings = axe.peaks.Infested.blessings.map(blessing => blessing.name);
   check(blessings.includes("Brutal Momentum"), `Scores: a Tactical Axe for hordes picked ${blessings}`);
+}
+
+// A powered Thunder Hammer hits much harder on enemies that stop the swing, and tough enemies are what it's for.
+function testThunderHammers(check) {
+  useBuild("zealot", { diff: DIFFICULTIES.at(-1).id });
+  for (const id of ["thunderhammer_2h_p1_m1", "thunderhammer_2h_p1_m2"]) {
+    const weapon = baseWeapons[id];
+    const heavy = openWithSpecial(
+      weapon,
+      attacksOf(weapon).find(attack => attack.label === "Heavy combo"),
+    );
+    const damageTo = tags => swingResult(weapon, heavy, heavy.opener, {}, UNYIELDING, { tags }).damage;
+    check(damageTo(["monster"]) > damageTo(["horde"]), `Thunder Hammer: ${id} doesn't hit bosses harder`);
+
+    const { score } = weaponRatings("melee")[id];
+    check(score.Unyielding > score.Infested, `Thunder Hammer: ${id} scores better on hordes than bosses`);
+  }
+
+  // Nothing that lands after the opening is over can count.
+  const hammer = baseWeapons.thunderhammer_2h_p1_m1;
+  const { swings } = attacksOf(hammer).find(attack => attack.label === "Heavy combo");
+  const hits = hitsInTime(hammer, {}, swings, swings, 3);
+  const inTwoSeconds = hits.filter(hit => hit.freeAt <= 2).length;
+  check(inTwoSeconds === 1, `Openings: a hammer heavy lands ${inTwoSeconds} times in 2 seconds instead of once`);
+}
+
+// Every way to use a weapon is tried, and the best one wins.
+function testAlternateModes(check, isClose) {
+  useBuild("zealot", { diff: DIFFICULTIES.at(-1).id });
+  const boss = rivals().find(rival => rival.armour === UNYIELDING);
+  const mainAttacks = weapon => attacksOf(weapon).filter(attack => isMainAttack(weapon, attack));
+  const labelsOf = id => {
+    const weapon = baseWeapons[id];
+    return everyAttack(weapon, mainAttacks(weapon), boss).map(attack => attack.label);
+  };
+  const has = (id, label) => check(labelsOf(id).includes(label), `Modes: ${id} is missing "${label}"`);
+  has("combatsword_p1_m1", "Parry riposte, then heavy combo");
+  has("combataxe_p2_m1", "Special attacks");
+  has("combataxe_p3_m2", "Heavy combo, powering up every swing");
+  has("ogryn_club_p1_m2", "Heavy combo, powered first hit");
+  has("ogryn_club_p2_m1", "Push attacks");
+  has("lasgun_p2_m1", "Stab heavy");
+
+  // Adding modes never lowers a score.
+  for (const id of ["combatsword_p1_m1", "ogryn_club_p2_m1", "lasgun_p2_m1"]) {
+    const weapon = baseWeapons[id];
+    const best = bestBuildAgainst(weapon, mainAttacks(weapon), boss).damage;
+    for (const attack of mainAttacks(weapon)) {
+      const damage = damageWith(weapon, attack, boss, []);
+      check(!(damage > best), `Modes: ${id} scores below its own ${attack.label}`);
+    }
+  }
+
+  // 0.5 s until you can bless, then 1 s to do it. A full bar of Faith pays for eight bolts a clip.
+  const stakes = baseWeapons.crossbow_p1_m1;
+  const blessed = attacksOf(stakes).find(attack => attack.kind === "special shot");
+  check(isClose(blessed.swings[0].time, 1.5), `Stakethrower: a blessed bolt takes ${blessed.swings[0].time} s`);
+  const { label } = blessedClip(stakes, attacksOf(stakes));
+  check(label.startsWith("8 blessed"), `Stakethrower: ${label}`);
 }
 
 // Toggling a chainsword takes 0.4 s, then holding a heavy takes 0.5 s.

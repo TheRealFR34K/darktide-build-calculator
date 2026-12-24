@@ -1,8 +1,19 @@
 // How good a weapon gets when you build it for one armour type:
 // its best attack, best two perks and best two blessings, with every bonus running.
-// Single enemies get hit in the head. In a horde nobody lands every head, so half the swings hit bodies.
+//
+// Hordes are damage per second, and nobody lands every head there, so half the swings hit bodies.
+// Melee against one tough enemy is about openings: you dodge an attack with your special ready, then land
+// what you can on its head before the next one. Big slow hits that don't fit in the opening don't count.
 
 const HORDE_SIZE = 8;
+
+// How long each enemy's melee attacks take, by armour. Every enemy counts the same, however many attacks it has.
+const openingsByArmour = {};
+for (const enemy of GAME.breeds) {
+  const attacks = GAME.threats.filter(attack => attack.b === enemy.id && attack.ty === "melee" && attack.dur);
+  const openings = (openingsByArmour[ARMOUR_IDS.indexOf(enemy.a)] ??= []);
+  openings.push(...attacks.map(attack => ({ seconds: attack.dur, weight: 1 / attacks.length })));
+}
 
 // Who each score is measured against. Hordes are a crowd, the rest are one enemy.
 // High Havoc ranks make hordes tougher and harder to cut through, which changes who's best.
@@ -108,6 +119,13 @@ function damageWith(weapon, attack, rival, upgrades) {
   const ticks =
     rival.crowd > 1 ? [] : upgrades.flatMap(upgrade => upgrade.ticks).filter(t => !t.onSpecial || attack.isPowered);
   if (attack.kind === "flame") ticks.push(ownFire(weapon));
+  const { poison } = weapon;
+  const poisonTick = poison && GAME.ticks.find(option => option.id === poison.tick);
+  if (poison && rival.crowd === 1) {
+    const perHit = isPoisonMode(attack) ? poison.specialStacks : poison.stacks;
+    const perSecond = ((perHit + poison.weakspotStacks) * attackSpeed(stats, weapon)) / averageSwing;
+    ticks.push({ tick: poisonTick, stacks: averageStacks(perSecond, poisonTick.m, rival) });
+  }
   const isOn = id => ticks.some(({ tick }) => tick.id === id);
   const hit = {
     versusEnemy: true,
@@ -122,19 +140,109 @@ function damageWith(weapon, attack, rival, upgrades) {
   const mass =
     rival.mass * (stats.consumed_hit_mass_modifier ?? 1) * (stats.consumed_hit_mass_modifier_on_weakspot_hit ?? 1);
 
+  const tickDamagePerSecond = enemies => {
+    let damage = 0;
+    for (const { tick, stacks, onCrit } of ticks) {
+      // If only crits put it on, it runs out between them.
+      const critGap = averageSwing / attackSpeed(stats, weapon) / critChance(stats, weapon, swings[0].critChance);
+      const uptime = onCrit ? Math.min(1, tick.dur / critGap) : 1;
+      damage += (enemies * uptime * tickDamage(tick, stacks, rival.armour, stats, hit)) / tick.every;
+    }
+    return damage;
+  };
+
+  if (weapon.slot === "melee" && rival.crowd === 1) {
+    return damageInOpenings(weapon, attack, stats, rival, hit) + tickDamagePerSecond(1);
+  }
+
   const damageOn = target => damagePerSecond(weapon, attack, stats, rival.armour, target, rival.crowd, mass) || 0;
   let damage = damageOn(hit);
   if (rival.crowd > 1) damage = (damage + damageOn({ ...hit, weakspot: false, freeKills: 0 })) / 2;
+  if (rival.crowd > 1 && poison && attack.ranged)
+    damage = poisonedDamage(weapon, attack, stats, rival, poisonTick, damage);
   if (weapon.slot === "ranged") damage = damageWithReloads(weapon, attack, stats, damage) ?? damage;
 
-  const enemies = Math.min(rival.crowd, enemiesHit(swings[0].profile, stats, mass, weapon));
-  for (const { tick, stacks, onCrit } of ticks) {
-    // If only crits put it on, it runs out between them.
-    const critGap = averageSwing / attackSpeed(stats, weapon) / critChance(stats, weapon, swings[0].critChance);
-    const uptime = onCrit ? Math.min(1, tick.dur / critGap) : 1;
-    damage += (enemies * uptime * tickDamage(tick, stacks, rival.armour, stats, hit)) / tick.every;
+  return damage + tickDamagePerSecond(Math.min(rival.crowd, enemiesHit(swings[0].profile, stats, mass, weapon)));
+}
+
+const isPoisonMode = attack => attack.isPowered || attack.kind === "special shot";
+
+// Bosses live long enough to hold every stack. Elites and specials die while it's still building up.
+const ELITE_LASTS = 3;
+
+function averageStacks(perSecond, most, rival) {
+  if (rival.armour === UNYIELDING) return most;
+  const buildUp = Math.min(ELITE_LASTS, most / perSecond);
+  return (perSecond * buildUp * (buildUp / 2) + most * (ELITE_LASTS - buildUp)) / ELITE_LASTS;
+}
+
+// Needle Pistols against a crowd: one dart per enemy, and the poison finishes the job.
+function poisonedDamage(weapon, attack, stats, rival, tick, perSecond) {
+  const { stacks, specialStacks, weakspotStacks } = weapon.poison;
+  const landed = (isPoisonMode(attack) ? specialStacks : stacks) + weakspotStacks / 2;
+  const seconds = secondsPerSwing(attack.swings[0], stats) / attackSpeed(stats, weapon);
+  const { total } = wholeTickDamage(tick, Math.floor(landed), rival.armour, stats);
+  return Math.min(rival.health, perSecond * seconds + total) / seconds;
+}
+
+/* ---- Openings ---- */
+
+// Average damage per second over every opening an enemy with this armour gives you.
+function damageInOpenings(weapon, attack, stats, rival, hit) {
+  const amounts = new Map();
+  const damageOf = swing => {
+    if (!amounts.has(swing)) amounts.set(swing, swingResult(weapon, attack, swing, stats, rival.armour, hit).damage);
+    return amounts.get(swing);
+  };
+
+  const { opener, swings } = attack;
+  const openings = openingsByArmour[rival.armour];
+  const longest = Math.max(...openings.map(opening => opening.seconds));
+  const hits = hitsInTime(weapon, stats, opener ? [opener, ...swings.slice(1)] : swings, swings, longest);
+  const plainHits = weapon.specialCooldown && hitsInTime(weapon, stats, swings, swings, longest);
+
+  const damageBy = (landed, seconds) =>
+    landed.filter(({ freeAt }) => freeAt <= seconds).reduce((total, { swing }) => total + damageOf(swing), 0);
+
+  let total = 0;
+  let weights = 0;
+  for (const { seconds, weight } of openings) {
+    let damage = damageBy(hits, seconds);
+    if (plainHits) {
+      // You get an opening every second attack, which can be sooner than the special is back.
+      const ready = Math.min(1, (2 * seconds) / weapon.specialCooldown);
+      damage = ready * damage + (1 - ready) * damageBy(plainHits, seconds);
+    }
+    total += (weight * damage) / seconds;
+    weights += weight;
   }
-  return damage;
+  return total / weights;
+}
+
+// Every hit you land in this many seconds, and when you're free to dodge again after it.
+function hitsInTime(weapon, stats, firstRound, loop, seconds) {
+  const speed = attackSpeed(stats, weapon);
+  const hits = [];
+  let start = 0;
+  for (let index = 0; start < seconds; index++) {
+    const swing = firstRound[index] || loop[index % loop.length];
+    const landsAt = start + (swing.windup + hitDelay(weapon, swing)) / speed;
+    const stuck = (swing.saw?.time || 0) + (swing.stun || 0);
+    hits.push({ swing, freeAt: landsAt + stuck });
+    start += swing.time / speed + stuck;
+  }
+  return hits;
+}
+
+const hitDelay = (weapon, { action }) => (weapon.acts[action].ds || 0) / weapon.acts[action].ts;
+
+// For specials that last one swing: open with a powered hit, then carry on with the normal combo.
+function openWithSpecial(weapon, combo) {
+  const special = comboStep(weapon, comboStart(weapon), "special");
+  const first = special && comboStep(weapon, special.state, combo.input.replace("_attack", ""));
+  if (!special?.step.powersUp || !first?.step.isPowered) return null;
+  const opener = { ...poweredSwing(weapon, first.step), time: first.step.windup + first.step.after };
+  return { ...combo, opener, isPowered: true, label: `${combo.label}, powered first hit` };
 }
 
 // Flamers and the fire staff set things alight without any blessing.
@@ -145,12 +253,127 @@ function ownFire(weapon) {
   return { tick, stacks: tick.m };
 }
 
+// Parrying swords: parry the attack instead of dodging it, and the opening starts with the riposte.
+function openWithRiposte(weapon, combo) {
+  const parry = Object.values(weapon.acts).find(action => action.c.parry);
+  if (!parry) return null;
+  const psykerName = parry.c.parry[0] + "_psyker";
+  const name = build.cls === "psyker" && weapon.acts[psykerName] ? psykerName : parry.c.parry[0];
+  const riposte = weapon.acts[name];
+  const opener = {
+    action: name,
+    profile: riposte.p[0],
+    critChance: riposte.cc || 0,
+    windup: 0,
+    time: timeUntilNext(riposte, "start_attack"),
+  };
+  return { ...combo, opener, label: `Parry riposte, then ${combo.label.toLowerCase()}` };
+}
+
+/* ---- Every other way to use a melee weapon ---- */
+
+const EXTRA_COMBOS = {
+  "Special attacks": ["special"],
+  "Special, light": ["special", "light"],
+  "Special, heavy": ["special", "heavy"],
+  "Push attacks": ["push", "follow"],
+};
+
+// Repeats some inputs until the weapon is back where it was, and returns the part that loops.
+function extraCombo(weapon, label, inputs) {
+  const rounds = [];
+  const seen = [];
+  let state = comboStart(weapon);
+  while (!seen.includes(JSON.stringify(state))) {
+    seen.push(JSON.stringify(state));
+    const steps = [];
+    for (const input of inputs) {
+      const next = comboStep(weapon, state, input);
+      // Specials you have to earn or wait for can't be repeated.
+      if (!next || (next.step.powersUp && !weapon.repower)) return null;
+      steps.push(next.step);
+      state = next.state;
+    }
+    rounds.push(steps);
+  }
+  const loop = rounds.slice(seen.indexOf(JSON.stringify(state))).flat();
+
+  // Steps that do no damage, like powering up, just make the next hit take longer.
+  const swings = [];
+  let waited = 0;
+  for (const step of [...loop, ...loop]) {
+    waited += step.before;
+    if (!step.profile) continue;
+    swings.push({ ...swingFrom(weapon, step), time: waited });
+    waited = 0;
+  }
+  if (!swings.length) return null;
+  return { label, isCombo: true, swings: countRecoveryAfter(swings.slice(swings.length / 2)) };
+}
+
+function swingFrom(weapon, step) {
+  if (step.isPowered) return poweredSwing(weapon, step);
+  const { name: action, profile, critChance, windup } = step;
+  const saw = sawOf(weapon.acts[action], false);
+  return { action, profile, critChance, windup, saw, ...stoppingHit(weapon.acts[action], false) };
+}
+
+// Bashing or stabbing with a gun.
+function gunMelee(weapon) {
+  const swingActions = Object.entries(weapon.acts).filter(([, action]) => action.k === "sweep" && action.p.length);
+  return swingActions.map(([name, action]) => {
+    const windup = Object.values(weapon.acts).flatMap(from => (from.k === "windup" ? Object.values(from.c) : []));
+    const held = windup.find(([next]) => next === name)?.[1] || 0;
+    const time = held + (realDuration(action.tt) ? action.tt : 1) / action.ts;
+    return {
+      label: readableName(name),
+      kind: "hit",
+      swings: [{ action: name, profile: action.p[0], critChance: action.cc || 0, windup: held, time }],
+    };
+  });
+}
+
+// One clip of the Stakethrower: blessed bolts for as long as a full bar of Faith lasts, then plain ones.
+function blessedClip(weapon, attacks) {
+  const { cost } = blessingOf(weapon);
+  const named = kind => attacks.find(attack => attack.kind === kind && /hip/.test(attack.swings[0].action));
+  const [blessed, plain] = [named("special shot"), named("shot")];
+  const { pool: faith, rg: regen } = GAME.classes.dauntless.abil[0];
+  const seconds = weapon.clip * blessed.swings[0].time;
+  const count = Math.min(weapon.clip, Math.floor((faith + regen * seconds) / cost));
+  const bolts = Array.from({ length: weapon.clip }, (_, index) => (index < count ? blessed : plain).swings[0]);
+  return { ...blessed, label: `${count} blessed bolts, then plain ones`, swings: bolts };
+}
+
+function everyAttack(weapon, attacks, rival) {
+  if (weapon.slot === "ranged") {
+    const shots = blessingOf(weapon)
+      ? [...attacks.filter(attack => attack.kind !== "special shot"), blessedClip(weapon, attacks)]
+      : attacks;
+    return [...shots, ...gunMelee(weapon)];
+  }
+  const extras = Object.entries(EXTRA_COMBOS).map(([label, inputs]) => extraCombo(weapon, label, inputs));
+  const plain = attacks.filter(attack => !attack.isPowered);
+  const openers =
+    rival.crowd > 1 ? [] : plain.flatMap(combo => [openWithSpecial(weapon, combo), openWithRiposte(weapon, combo)]);
+  return [...attacks, ...extras, ...openers].filter(Boolean);
+}
+
+// Attacks this far behind with no perks or blessings never catch up, so they aren't worth trying everything on.
+const WORTH_TRYING = 0.6;
+
 const pairsOf = list => list.flatMap((first, index) => list.slice(index + 1).map(second => [first, second]));
 
 // Tries everything alone, then the best few together. Returns { damage, attack, perks, blessings }.
 function bestBuildAgainst(weapon, attacks, rival) {
   let best = { damage: 0, perks: [], blessings: [] };
-  for (const attack of attacks) {
+  const bare = everyAttack(weapon, attacks, rival).map(attack => ({
+    attack,
+    damage: damageWith(weapon, attack, rival, []),
+  }));
+  const bestBare = Math.max(...bare.map(({ damage }) => damage));
+  for (const { attack, damage: bareDamage } of bare) {
+    if (bareDamage < bestBare * WORTH_TRYING) continue;
     const damageOf = upgrades => damageWith(weapon, attack, rival, upgrades);
     const bestPair = (options, others) => {
       const alone = options

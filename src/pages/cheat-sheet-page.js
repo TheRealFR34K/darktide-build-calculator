@@ -1,5 +1,15 @@
 // "Cheat sheet": every weapon the class can use, with scores, blessings and perks.
 
+const HORDE_SCORING = `<b>Unarmoured and Infested</b> are damage per second into a horde on the difficulty you picked, with half
+  your hits on heads.`;
+const OTHER_COLUMNS =
+  "Every weapon gets its best mode, so specials, parries, push attacks and bashes can only raise a score. " +
+  "Mobility is dodges times how far they go. Carapace burst is the best single body hit, with no perks or blessings.";
+const MELEE_SCORING = `${HORDE_SCORING} <b>The rest</b> are one tough enemy: you dodge its attack with your special ready, then
+  land what you can on its head before the next one. ${OTHER_COLUMNS} Stamina is what the weapon adds to your class's own.`;
+const RANGED_SCORING = `${HORDE_SCORING} <b>The rest</b> are damage per second into one enemy's head. Reloading counts.
+  ${OTHER_COLUMNS}`;
+
 function cheatSheetPage() {
   const { slot, sort, search } = view;
   const isRanged = slot === "ranged";
@@ -61,10 +71,10 @@ function cheatSheetPage() {
       <input type="search" placeholder="Find a weapon or blessing" value="${escapeHtml(search)}" data-setting="search">
     </div>
     ${note(`${weapons.length} ${slot} weapons ${escapeHtml(currentClass().name)} can equip, scored 1 to 10 against every ${slot}
-      weapon in the game, other classes' included, so a 10 means nothing beats it by more than about 5%. Each score is that weapon at its best: built for exactly that armour, with its best perks, blessings
-      and special mode, every bonus running. <b>Hover a score to see the build.</b>`)}
-    ${note(`Unarmoured and Infested are a horde on the difficulty you picked, with half your swings on heads. The rest are one enemy, all headshots. Mobility is dodges times how far
-      they go. Carapace burst is the best single body hit, with no perks or blessings.${isRanged ? " Reloading counts." : " Stamina is what the weapon adds to your class's own."}`)}
+      weapon in the game, other classes' included. A 10 means nothing beats it by more than about 5%. Each score is that
+      weapon's damage at its best: built for exactly that armour, with its best perks, blessings and special mode, every bonus
+      running. <b>Hover a score to see the build.</b>`)}
+    ${note(isRanged ? RANGED_SCORING : MELEE_SCORING)}
     ${table(["Weapon", ...RATING_NAMES, "Dodges", "Carapace burst", isRanged ? "Clip / reserve" : "Stamina", ""], [bestRow, ...rows])}
     ${blessingLists(weapons)}
     ${perkList(`<b>${isRanged ? "Ranged" : "Melee"} perks</b>`, slot)}
