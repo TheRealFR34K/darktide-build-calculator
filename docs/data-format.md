@@ -1,0 +1,52 @@
+# What's in game.json
+
+Everything here is read from the game's code by `how-the-numbers-are-made/`. Nothing is typed in by hand. Field names are short to keep the page small.
+
+## Top level
+
+| Field | What it is |
+|---|---|
+| `ver` | Darktide version |
+| `weapons` | Every weapon mark, at 80% in all five stats |
+| `fams` | Blessings, by weapon family |
+| `perks` | Weapon and curio perks |
+| `classes` | Talent tree, base stats and abilities for each class |
+| `breeds` | Enemies |
+| `threats` | Enemy attacks |
+| `havoc` | Modifiers for each Havoc rank |
+| `debuffs` | Debuffs that raise the whole team's damage |
+| `timers`, `blitz`, `psyblitz` | Recharge timers, and handling while holding a blitz |
+
+Armour lists always go: Unarmoured, Flak, Unyielding, Maniac, Carapace, Infested.
+
+## Weapons
+
+`fam` family id, `slot` melee or ranged, `cls` classes that can use it, `stats` its five stats, `card` the damage on the in-game card, `clip` and `res` ammo, `rl` reload time, `dodge` [good dodges, distance, limit], `stam` stamina, `sprint` sprint cost, `tr` and `td` toughness regen speed and delay, `bu` whether it can stop unblockable attacks, `inb` built-in debuffs, `dump` what changes when each stat drops to 60.
+
+**Actions** (`acts`): `k` kind, `c` what it chains into and when, `si` starting input, `ts` speed, `tt` total time, `ds` when the hit lands, `cc` extra crit chance, `ammo` ammo per shot, `fr` time between shots, `ms` shots per burst, `cd` charge time, `p` damage profiles.
+
+**Damage profiles**: `l` which part of the attack it is, `st` light or heavy, `hm` cleave, `pel` pellets, `cnt` ticks, `t` one entry for each enemy hit in the same swing.
+
+**Each enemy hit**: `d` damage up close, `f` damage far away, `a` and `c` armour multipliers (normal and crit), `af` and `cf` the same far away, `fb`, `fn`, `cb`, `cm`, `cv` weakspot and crit bonuses.
+
+## Talents, blessings and perks
+
+`n` name, `ds` description, `b` effects, `h` hidden details. Talents also have `x` and `y`, `par` and `ch` (what they connect to), `ty` type, `cost`, `q` points needed first, and `ex` a group you can only pick one from.
+
+**Effects**: `s` the stat, `v` its value, `m` max stacks, `d` duration, `ty` how it adds up with others, and `k` when it's active:
+
+| `k` | Active |
+|---|---|
+| `on` | Always |
+| `stack` | Builds up in stacks |
+| `proc` | After something sets it off |
+| `cond` | While a condition is met |
+| `scale` | Grows with something, like peril |
+
+**Hidden details**: `ev` what sets it off, `ck` and `cf` conditions, `dur` duration, `cd` cooldown, `ms` max stacks, `kw` special effects.
+
+## Enemies
+
+`hp` health on each difficulty, `a` armour, `oz` body parts with different armour, `hm` cleave used up, `hz` body part damage multipliers, `tg` tags.
+
+**Attacks**: `b` enemy id, `l` attack, `ty` type, `d` base damage, `pl` power on each difficulty, `tm` and `mtm` toughness multipliers, `unb` can't be blocked normally, `ig` ignores toughness, `perm` share that becomes corruption, `dur` and `hits` attack timing, `tps`, `ns` and `cd` gun timing, `hz` damaging area, `iv` seconds between its ticks.

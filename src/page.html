@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<!-- Blocks this page from loading or sending anything over the internet. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FR34K's Darktide Build Calculator</title>
+<style>
+{{styles}}
+</style>
+</head>
+<body>
+<header id="top"></header>
+<main id="main"></main>
+<footer>Fan-made and unofficial, not affiliated with Fatshark or Games Workshop. This page is one file that runs only in your browser: it is blocked from contacting the internet, installs nothing, and collects nothing. Saved builds stay in your own browser. Numbers come from the public Darktide source code dump.</footer>
+<script>
+"use strict";
+const GAME = {{data}};
+{{scripts}}
+</script>
+</body>
+</html>

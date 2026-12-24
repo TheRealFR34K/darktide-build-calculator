@@ -1,0 +1,13 @@
+name: Tests
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Is index.html exactly what the source makes?
+        run: python3 make.py --check
+      - name: Do the numbers still match the game?
+        run: node tests/run.js

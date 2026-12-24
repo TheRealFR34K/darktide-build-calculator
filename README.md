@@ -1,0 +1,63 @@
+# FR34K's Darktide Build Calculator
+
+Build planner and damage calculator for Warhammer 40,000: Darktide, for every class, from Uprising to Havoc 40.
+
+![The Build tab](screenshot.png)
+
+## What it does
+
+- Full talent trees, weapons, marks, blessings, perks and curios for each class
+- Your damage against any enemy, including brittle, marked, staggered or burning ones
+- What enemies do to you, on any difficulty or Havoc rank
+- Toughness, stamina, ability recharge, revive speed and more
+- The hidden details behind talents and blessings: triggers, timers, stack limits
+
+**To use it:** open [`index.html`](index.html) here on GitHub, press the download button (top right of the file), then double-click the file you downloaded. It opens in your browser. That's the whole thing.
+
+## Is it safe?
+
+You don't have to take anyone's word for it:
+
+- **Nothing to install.** The calculator is one web page.
+- **It can't send anything anywhere.** A rule near the top of the file (`Content-Security-Policy: default-src 'none'`) makes your browser block the page from using the internet. It works with your internet turned off, too.
+- **No accounts, tracking or ads.** Builds you save stay in your own browser.
+- **You can read all of it.** The code is in `src/` and the numbers are in `data/game.json`. `index.html` is just those files put together.
+- **You can prove that.** `python make.py --check` compares them. GitHub does the same on every change, under Actions.
+
+## Finding your way around
+
+| Folder | What's in it |
+|---|---|
+| `src/logic` | The math: damage, toughness, talents, recharge |
+| `src/pages` | What each tab shows |
+| `data` | Every number from the game ([what the fields mean](docs/data-format.md)) |
+| `tests` | Checks against the game's own damage code |
+| `how-the-numbers-are-made` | How the numbers are read from the game |
+| `mod` | The optional in-game mod |
+
+After changing something, run `python make.py`, then `node tests/run.js`. There's nothing to install for either besides Python and Node.
+
+## Where the numbers come from
+
+They're read from the [public Darktide source code dump](https://github.com/Aussiemon/Darktide-Source-Code), version 1.14.3. The tests compare the calculator with the game's own damage code on 2,580 random hits, and it matches on all of them. Damage you take uses the game's formulas, but hasn't been measured in game.
+
+The scripts that read the numbers also need files from an installed copy of the game, which aren't included.
+
+Not counted: bleed and burn ticks, grenades, reload time in damage per second, and Maelstrom modifiers.
+
+## The optional mod
+
+`mod/slash_build` is separate, and the calculator doesn't need it. It sets up a build in game from a code. It needs the Darktide Mod Loader and Darktide Mod Framework.
+
+Read this first, because it acts on your account through the game's own menus:
+
+- `/build <code>` makes a new loadout, then lists what's missing and the most it could cost. It spends nothing.
+- `/build here <code>` replaces your selected loadout, after you confirm.
+- `/build yes` is the only thing that spends dockets and materials. It can buy weapons from Brunt's, upgrade them at Hadron's, and sacrifice or discard the spare weapons it just bought.
+- The buying part is new, and has only been tested against a simulated shop.
+
+---
+
+Made by FR34K, with help from Gus, an AI assistant.
+
+Fan-made and unofficial. Not affiliated with Fatshark or Games Workshop.

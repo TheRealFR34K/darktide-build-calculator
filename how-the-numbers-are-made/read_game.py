@@ -1,0 +1,367 @@
+"""Reads every number the calculator uses out of Darktide's code and writes game.json.
+
+    python read_game.py <data folder> <Darktide-Source-Code folder>
+
+The data folder needs the item list and English text taken from an installed copy of the game.
+Those aren't included here, so this is mostly for reading.
+"""
+
+import json
+import pickle
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+import released
+import sandbox
+
+CLASSES = ["veteran", "zealot", "psyker", "ogryn", "adamant", "broker", "cryptic", "dauntless"]
+ROLL = 0.8  # a maxed weapon has its stats at 80%
+
+# Debuffs on an enemy that raise everyone's damage: class, talent, buff.
+TEAM_DEBUFFS = [
+    ("veteran", "veteran_improved_tag", "veteran_improved_tag_debuff"),
+    ("psyker", "psyker_discharge_damage_debuff", "psyker_discharge_damage_debuff"),
+    (
+        "psyker",
+        "psyker_chain_lightning_improved_target_buff",
+        "psyker_protectorate_spread_chain_lightning_interval_improved",
+    ),
+    ("zealot", "zealot_bled_enemies_take_more_damage", "zealot_bled_enemies_take_more_damage_effect"),
+    ("ogryn", "ogryn_targets_recieve_damage_taken_increase_debuff", "ogryn_recieve_damage_taken_increase_debuff"),
+    ("ogryn", "ogryn_staggering_increases_damage", "ogryn_staggering_damage_taken_increase"),
+    ("ogryn", "ogryn_taunt_damage_taken_increase", "ogryn_taunt_increased_damage_taken_buff"),
+    ("adamant", "adamant_staggering_enemies_take_more_damage", "adamant_staggering_enemies_take_more_damage"),
+    ("adamant", "adamant_area_buff_drone", "adamant_drone_enemy_debuff"),
+    (
+        "broker",
+        "broker_passive_toxin_infected_enemies_take_increased_damage",
+        "broker_passive_toxin_infected_enemies_take_increased_damage_debuff",
+    ),
+    ("cryptic", None, "cryptic_servo_skull_debuff"),
+    ("cryptic", "cryptic_overload_keystone_bigger_explosion", "cryptic_overload_keystone_increase_damage_taken_debuff"),
+]
+
+# What the random test hits pass to the game's damage function, by its parameter names.
+DAMAGE_ARGUMENTS = {
+    "breed_or_nil": "BRD", "hit_zone_name": "ZONE", "damage_profile": "p", "target_settings": "ts",
+    "lerp_values": "lv", "power_level": "pl", "is_critical_strike": "cr", "hit_weakspot": "wk",
+    "dropoff_scalar": "dr", "attack_type": "at", "attacker_stat_buffs": "sb", "target_stat_buffs": "TSB",
+    "target_buff_extension": "TBE", "armor_type": "arm", "target_index": "ti", "hit_shield": "false",
+    "is_backstab": "ST_.side=='back'", "is_flanking": "ST_.side=='flank'", "target_stagger_count": "0",
+    "stagger_count": "0", "num_triggered_staggers": "ST_.stag>0 and 1 or 0",
+    "is_attacked_unit_suppressed": "ST_.supp", "auto_completed_action": "false",
+    "stagger_impact": "ST_.stag", "distance": "dr==1 and 60 or 0",
+}  # fmt: skip
+
+
+def text_id(key):
+    """The game stores its text under the top half of a MurmurHash64A of the text's name."""
+    mask, mult = (1 << 64) - 1, 0xC6A4A7935BD1E995
+    data = key.encode()
+    value = len(data) * mult & mask
+    whole = len(data) // 8 * 8
+    for i in range(0, whole, 8):
+        part = int.from_bytes(data[i : i + 8], "little") * mult & mask
+        part = (part ^ part >> 47) * mult & mask
+        value = (value ^ part) * mult & mask
+    if data[whole:]:
+        value = (value ^ int.from_bytes(data[whole:], "little")) * mult & mask
+    value = (value ^ value >> 47) * mult & mask
+    return (value ^ value >> 47) >> 32
+
+
+class Game:
+    """Calls the functions in lua/read-game.lua and turns their answers into Python."""
+
+    def __init__(self, source, texts):
+        self.source = source
+        self.texts = texts
+        self.lua = sandbox.start(source)
+        self.globals = self.lua.globals()
+        self.globals.PYLOC = lambda key: (self.text(str(key)) or "").encode("utf-8").decode("latin-1") or None
+        sandbox.run(self.lua, "read-game.lua")
+        sandbox.run(self.lua, "weapon-card.lua")
+
+    def text(self, key):
+        return self.texts.get(text_id(key))
+
+    def ask(self, function, *args):
+        answer = self.globals[function](*args)
+        return None if answer is None else self.convert(answer)
+
+    def convert(self, value):
+        return json.loads(self.globals.J(value).encode("latin-1").decode("utf-8", "replace"))
+
+    def errors(self):
+        return dict(self.globals.ERR.items())
+
+
+def flatten(value, path=()):
+    if isinstance(value, (dict, list)):
+        for key, item in value.items() if isinstance(value, dict) else enumerate(value):
+            yield from flatten(item, path + (key,))
+    else:
+        yield path, value
+
+
+def dump_stat_changes(game, template, weapon):
+    """What changes when one stat sits at 60 and the other four at 80."""
+    normal = dict(flatten(weapon))
+    changes = {}
+    for stat in weapon["stats"]:
+        dumped = dict(flatten(game.ask("weapon", template, ROLL, stat["k"])))
+        assert dumped.keys() == normal.keys(), (template, stat)
+        changed = {}
+        for path, value in dumped.items():
+            if value != normal[path]:
+                changed.setdefault("/".join(map(str, path[:-1])), {})[path[-1]] = value
+        changes[stat["k"]] = changed
+    return changes
+
+
+def read_weapons(game, weapons):
+    found = []
+    for item in weapons:
+        weapon = game.ask("weapon", item["tmpl"], ROLL)
+        if weapon is None:
+            print("no template", item["tmpl"])
+            continue
+        assert len({stat["k"] for stat in weapon["stats"]}) == len(weapon["stats"]) == 5, (item["id"], weapon["stats"])
+        weapon["dump"] = dump_stat_changes(game, item["tmpl"], weapon)
+        weapon.update({key: item[key] for key in ("id", "fam", "slot", "cls", "family", "pattern", "mark")})
+        found.append(weapon)
+    return found
+
+
+def read_blessings_and_perks(game, traits, weapons):
+    families = {weapon["fam"] for weapon in weapons}
+    live_switches = {switch for weapon in weapons for switch in released.release_switches(weapon["flags"])}
+    live_switches |= {"FEATURE_" + family for family in families}
+    blessings, perks = {}, []
+
+    for path, item in traits.items():
+        flags = item.get("feature_flags")
+        if not flags or not released.release_switches(flags) <= live_switches:
+            continue
+        is_blessing = item["item_type"] == "TRAIT" and "/bespoke_" in path
+        if is_blessing:
+            for family in item.get("weapon_type_restriction") or []:
+                family = "ogryn_rippergun_p1" if family == "rippergun_p1" else family
+                blessing = game.ask("trait", item["trait"], item["description"] or "")
+                if blessing is None:
+                    continue
+                blessing["n"] = game.text(item["display_name"] or "") or path.split("/")[-1].replace("_", " ")
+                blessing["id"] = item["trait"]
+                if family in families:
+                    blessings.setdefault(family, []).append(blessing)
+        elif item["item_type"] == "PERK":
+            perk = game.ask("trait", item["trait"], item["description"] or "")
+            if perk is not None:
+                perks.append({**perk, "id": item["trait"], "g": path.split("/")[3]})
+    return blessings, perks
+
+
+def read_classes(game):
+    classes = {}
+    for name in CLASSES:
+        classes[name] = game.ask("talents", name)
+        classes[name]["base"] = game.ask("arch", name)
+        classes[name]["stim"] = game.ask("talents", name, True) or None
+        classes[name]["abil"] = game.ask("abil", name) or []
+    return classes
+
+
+REGEN = "combat_ability_resource_regen_modifier"
+CHASTISE_STATS = {
+    "auto_chastise_faith_gen": [REGEN],
+    "auto_chastise_abilities": [
+        "combat_ability_resource_cost_per_use_modifier",
+        "combat_ability_resource_consumed_multiplier",
+        "grenade_ability_resource_cost_per_use_modifier",
+    ],
+    "auto_chastise_damage_taken_faith": ["damage_taken_percentage_absorbed_by_combat_ability_resource"],
+    "auto_chastise": ["melee_power_level_modifier", "movement_speed"],
+}
+
+
+def fix_sister_talents(tree, timers):
+    """The Sister's keystones keep all their effects in one shared buff. This gives each talent only its own part."""
+
+    def faith_regen(talent, source, kind, max_stacks):
+        return [
+            {
+                "s": REGEN,
+                "v": source["v"],
+                "m": max_stacks,
+                "d": source["d"],
+                "k": kind,
+                "b": talent,
+                "ty": "additive_multiplier",
+            }
+        ]
+
+    for node in tree["nodes"]:
+        talent = node.get("t") or ""
+        effects = node.get("b") or []
+        effects = list(effects.values()) if isinstance(effects, dict) else effects
+        name = talent.replace("dauntless_keystone_", "")
+
+        if "auto_chastise" in name:
+            own_stats = CHASTISE_STATS.get(name, [])
+            effects = [
+                effect
+                for effect in effects
+                if effect["s"] != "combat_ability_resource_regen_multiplier"
+                and (effect["b"] != "dauntless_keystone_auto_chastise" or name == "auto_chastise")
+                and (effect["b"] != "dauntless_keystone_auto_chastise_stack" or effect["s"] in own_stats)
+            ]
+        elif name == "radiance_linger":
+            effects = []
+        elif "radiance" in name:
+            shared = "dauntless_keystone_radiance_stack"
+            is_main = name == "radiance"
+            effects = [e for e in effects if e["b"] != shared or is_main != (e["s"] == "damage_vs_burning")]
+            for effect in effects:
+                if effect["b"] == shared:
+                    effect["m"] = 25 if effect["k"] == "stack" else effect.get("m")
+                    if effect["s"] == "damage_taken_multiplier":
+                        effect["v"] = 0.75
+        elif name == "increased_ability_resource_regen_health_scaling":
+            low, high = timers["pen"]
+            effects = [dict(effects[0], v=low), dict(effects[0], v=round(high - low, 4), k="scale")]
+        elif talent == "dauntless_passive_melee_kills_increase_ability_resource_restored":
+            effects = faith_regen(talent, timers["ard"], "stack", timers["ard"]["m"])
+        elif talent == "dauntless_passive_elite_and_special_ranged_kills_increase_ability_resource_restored":
+            effects = faith_regen(talent, timers["apo"], "proc", 1)
+        node["b"] = effects
+
+
+def read_team_debuffs(game, classes):
+    debuffs = []
+    for class_id, talent, buff in TEAM_DEBUFFS:
+
+        def gives_debuff(node):
+            if talent is None:
+                return "Servo-Skull" in str(node.get("n"))
+            is_drone = buff == "adamant_drone_enemy_debuff" and node.get("n") == "Nuncio-Aquila"
+            return node.get("t") == talent or is_drone
+
+        nodes = [node for node in classes[class_id]["nodes"] if gives_debuff(node)]
+        effects = game.ask("debf", buff) or []
+        if nodes and effects:
+            name = nodes[0]["n"] if talent else "Servo-Skull"
+            debuffs.append({"c": class_id, "n": name, "id": buff, "e": effects})
+        else:
+            print("DEBUFF MISSING", class_id, talent, buff)
+    return debuffs
+
+
+def pick(value, keys):
+    return {key: item for key, item in (value or {}).items() if key in keys}
+
+
+def read_blitz(game):
+    """Stamina, dodges and toughness regen while holding a blitz. A grenade is the same as empty hands."""
+    keys = ("stam", "dodge", "tr", "td", "sprint")
+    blitz = {name: pick(game.ask("weapon", name, 0.5), keys) for name in ("unarmed", "frag_grenade", "psyker_smite")}
+    assert blitz.pop("unarmed") == blitz["frag_grenade"]
+    return blitz
+
+
+def game_version(source):
+    log = subprocess.run(["git", "-C", source, "log", "-1", "--format=%s"], capture_output=True, text=True).stdout
+    return (re.findall(r"\d+\.\d+\.\d+", log) or [""])[0]
+
+
+def damage_cases(game, templates):
+    """Random hits with the game's own answers, in the format the tests use."""
+    code = (Path(game.source) / "scripts/utilities/attack/damage_calculation.lua").read_text(encoding="utf-8-sig")
+    parameters = re.search(r"DamageCalculation.calculate = function \((.*?)\)", code)[1].split(", ")
+    setters = " ".join(f"r[{i}]={DAMAGE_ARGUMENTS.get(name, 'nil')};" for i, name in enumerate(parameters, 1))
+    sandbox.run(game.lua, "damage-cases.lua")
+    game.lua.execute(
+        f"NARG={len(parameters)}; function ARGS(p,ts,lv,pl,cr,wk,dr,at,sb,arm,ti) local r={{}}; {setters} return r end"
+    )
+
+    armours = ["unarmored", "armored", "resistant", "berserker", "super_armor", "disgustingly_resilient"]
+    as_dict = lambda value: value if isinstance(value, dict) else {}
+    cases = []
+    for hit in game.ask("refs", game.lua.table(*sorted(templates))):
+        # This launcher fires a projectile, so its leftover direct hit is never used.
+        if (hit["w"], hit["a"]) == ("ogryn_thumper_p1_m2", "action_shoot_hip"):
+            continue
+        state = {key: value for key, value in hit["st"].items() if value and key != "stag"}
+        if hit["st"].get("stag"):
+            state["stagger"] = hit["st"]["stag"]
+        cases.append({
+            "weapon": hit["w"], "action": hit["a"], "targetIndex": hit["ti"], "armour": armours[hit["arm"] - 1],
+            "enemy": hit["b"], "crit": hit["c"], "weakspot": hit["k"], "far": bool(hit.get("far")),
+            "stats": as_dict(hit["sb"]), "onEnemy": as_dict(hit["tsb"]), "state": state, "expected": hit["v"],
+        })  # fmt: skip
+    return cases
+
+
+def main(data, source):
+    game = Game(source, pickle.loads((data / "strings.pkl").read_bytes()))
+    traits = released.read_json(data / "traits_items.json")
+    weapons, unconfirmed = released.split_weapons(released.read_json(data / "weplist.json"), data)
+
+    blessings, perks = read_blessings_and_perks(game, traits, weapons)
+    classes = read_classes(game)
+    timers = game.ask("timers")
+    fix_sister_talents(classes["dauntless"], timers)
+
+    all_enemies = game.ask("breeds")
+    known = released.known_enemies(data)
+    unknown = {enemy["id"] for enemy in all_enemies} - known
+
+    result = {
+        "weapons": read_weapons(game, weapons),
+        "fams": blessings,
+        "classes": classes,
+        "breeds": [enemy for enemy in all_enemies if enemy["id"] in known],
+        "perks": perks,
+        "timers": timers,
+        "psyblitz": {
+            name: pick(game.ask("weapon", name, ROLL), ("vent", "wc"))
+            for name in ("psyker_smite", "psyker_throwing_knives", "psyker_chain_lightning")
+        },
+        "blitz": read_blitz(game),
+        "threats": [attack for attack in game.ask("threats") if attack["b"] not in unknown],
+        "havoc": game.ask("havoc"),
+        "debuffs": read_team_debuffs(game, classes),
+        "ver": game_version(source),
+    }
+    hidden = [["weapon", w["id"], f"{w['pattern']} {w['mark']} {w['family']}"] for w in unconfirmed]
+    hidden += [["enemy", e["id"], e["n"]] for e in all_enemies if e["id"] in unknown and e.get("n")]
+    cases = damage_cases(game, {weapon["tmpl"] for weapon in weapons})
+
+    errors = game.errors()
+    for name, error in list(errors.items())[:25]:
+        print("  ", name, str(error)[:170].replace("\n", " | "))
+    print(
+        "version",
+        result["ver"],
+        "weapons",
+        len(result["weapons"]),
+        "enemies",
+        len(result["breeds"]),
+        "test hits",
+        len(cases),
+    )
+    if errors:
+        sys.exit(f"{len(errors)} errors")
+
+    def save(name, text):
+        (data / name).write_text(text, encoding="utf-8", newline="\n")
+
+    save("game.json", json.dumps(result, ensure_ascii=False))
+    save("hidden.json", json.dumps(hidden, ensure_ascii=False))
+    save("damage-cases.json", "[\n" + ",\n".join(map(json.dumps, cases)) + "\n]\n")
+
+
+if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8")
+    main(Path(sys.argv[1]), sys.argv[2])

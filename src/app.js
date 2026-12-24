@@ -1,0 +1,295 @@
+// Draws the page and reacts to clicks. Everything redraws from "build" and "view" after each change.
+
+// What you're looking at. None of this is part of the build.
+const view = {
+  tab: "build",
+
+  // Damage I deal
+  enemy: "chaos_ogryn_executor",
+  aim: "head",
+  far: 0,
+  stagger: 0,
+  side: "front",
+  brittleness: 0,
+  states: {},
+  debuffs: {},
+
+  // Enemy damage on me
+  attacker: "Crusher",
+  attack: null,
+  countBy: "hits",
+  hits: 1,
+  seconds: 5,
+  accuracy: 100,
+  movement: "stand",
+  startToughness: 100,
+
+  // Toughness: how often each source happens
+  recovery: {},
+
+  // Cheat sheet
+  slot: "melee",
+  sort: "Horde",
+  search: "",
+};
+
+const PAGES = {
+  build: { name: "Build", draw: buildPage },
+  talents: { name: "Talents", draw: () => talentPage(false) },
+  stim: { name: "Stim lab", draw: () => talentPage(true), isShown: () => !!currentClass().stim },
+  dealt: { name: "Damage I deal", draw: damageDealtPage },
+  taken: { name: "Enemy damage on me", draw: damageTakenPage },
+  back: { name: "Toughness", draw: toughnessPage },
+  sheet: { name: "Cheat sheet", draw: cheatSheetPage },
+};
+const isPageShown = page => !page.isShown || page.isShown();
+
+/* ---- Saved builds, kept in this browser only ---- */
+
+const savedBuilds = {
+  read() {
+    try {
+      return JSON.parse(localStorage.dtBuilds || "{}");
+    } catch {
+      return {};
+    }
+  },
+  write(builds) {
+    try {
+      localStorage.dtBuilds = JSON.stringify(builds);
+    } catch {
+      // Private windows can block saving. saveBuild() checks and tells you.
+    }
+  },
+};
+
+function rememberCurrentBuild() {
+  try {
+    localStorage.dtLast = JSON.stringify(build);
+  } catch {
+    // Not worth interrupting anyone over.
+  }
+}
+
+/* ---- Drawing ---- */
+
+function draw() {
+  applyDumpStats();
+  if (!isPageShown(PAGES[view.tab])) view.tab = "build";
+
+  const oldTree = find(".talent-tree");
+  const scroll = oldTree && { left: oldTree.scrollLeft, top: oldTree.scrollTop };
+
+  find("#top").innerHTML = header();
+  find("#main").innerHTML = PAGES[view.tab].draw();
+
+  const tree = find(".talent-tree");
+  if (tree && scroll) Object.assign(tree, { scrollLeft: scroll.left, scrollTop: scroll.top });
+  else if (tree) tree.scrollLeft = (tree.scrollWidth - tree.clientWidth) / 2;
+  rememberCurrentBuild();
+}
+
+function header() {
+  const classes = CLASS_IDS.map(id => [id, GAME.classes[id].name]);
+  const difficulties = DIFFICULTIES.map(difficulty => [difficulty.id, difficulty.n]);
+  const readyMade = Object.keys(READY_MADE).map(name => ["p:" + name, name]);
+  const saved = Object.keys(savedBuilds.read()).map(name => ["s:" + name, name]);
+  const buildMenu = `${option("", "Load a build", "")}
+    <optgroup label="Ready-made">${optionList(readyMade)}</optgroup>
+    <optgroup label="Yours">${optionList(saved)}</optgroup>`;
+
+  const tabs = Object.entries(PAGES)
+    .filter(([, page]) => isPageShown(page))
+    .map(([id, page]) => `<button data-tab="${id}" class="${view.tab === id ? "on" : ""}">${page.name}</button>`);
+
+  return `
+    <h1>FR34K's Darktide Build Calculator
+      <small class="version">${GAME.ver ? `for Darktide ${escapeHtml(GAME.ver)}` : ""}</small></h1>
+    <div class="bar">
+      <label>Class ${dropdown("cls", optionList(classes, build.cls))}</label>
+      <label>Difficulty ${dropdown("diff", optionList(difficulties, build.diff))}</label>
+      <label>Build <input type="text" value="${escapeHtml(build.name)}" data-field="name" placeholder="Name it"></label>
+      <button data-action="save">Save</button>
+      ${dropdown("load", buildMenu)}
+      <button data-action="delete">Delete</button>
+      <button data-action="copy">Copy code</button>
+      <button data-action="paste">Paste code</button>
+      <button data-action="new">New</button>
+      <span id="message"></span>
+    </div>
+    <nav>${tabs.join("")}</nav>`;
+}
+
+function showMessage(text) {
+  const box = find("#message");
+  if (box) box.textContent = text;
+}
+
+/* ---- Changing things ---- */
+
+function changeClass(classId) {
+  build = { ...emptyBuild(classId), diff: build.diff, cur: build.cur };
+}
+
+function loadFromMenu(choice) {
+  const name = choice.slice(2);
+  if (choice.startsWith("p:")) loadReadyMade(name);
+  else if (choice) loadBuild(savedBuilds.read()[name]);
+}
+
+function changeWeapon(hand, id) {
+  build[hand] = { ...emptyWeapon(), id, p: build[hand].p };
+}
+
+// field is a path such as "cur.0.p.2".
+function setBuildField(field, value) {
+  const keys = field.split(".");
+  const last = keys.pop();
+  const parent = keys.reduce((part, key) => part[key], build);
+  parent[last] = value;
+}
+
+function changeField(field, value) {
+  if (field === "cls") changeClass(value);
+  else if (field === "load") loadFromMenu(value);
+  else if (field === "m.id" || field === "r.id") changeWeapon(field[0], value);
+  else if (field.startsWith("v.")) view[field.slice(2)] = value;
+  else setBuildField(field, value);
+}
+
+function changeSetting(input) {
+  const { setting } = input.dataset;
+  if (setting === "search") view.search = input.value;
+  else view[setting] = clamp(Number(input.value) || 0, Number(input.min) || 0, Number(input.max) || 1e9);
+}
+
+document.addEventListener("change", ({ target }) => {
+  const { field, setting, state, brittleness, debuff, debuffStacks, switch: buff, stacks, recovery } = target.dataset;
+  const number = Number(target.value) || 0;
+  const stacksIfChecked = target.checked ? Number(target.dataset.max) : 0;
+
+  if (field) changeField(field, target.value);
+  else if (setting) changeSetting(target);
+  else if (state) view.states[state] = target.checked;
+  else if (brittleness) view.brittleness = number;
+  else if (debuff) view.debuffs[debuff] = stacksIfChecked;
+  else if (debuffStacks) view.debuffs[debuffStacks] = number;
+  else if (buff) build.on[buff] = stacksIfChecked;
+  else if (stacks) build.on[stacks] = number;
+  else if (recovery) view.recovery[recovery] = Math.max(0, number);
+  else return;
+  draw();
+});
+
+/* ---- Buttons ---- */
+
+function saveBuild() {
+  const name = build.name.trim();
+  if (!name) return showMessage("Name it first.");
+  savedBuilds.write({ ...savedBuilds.read(), [name]: build });
+  draw();
+  showMessage(savedBuilds.read()[name] ? "Saved." : "Your browser blocked saving. Use Copy code instead.");
+}
+
+function deleteBuild() {
+  const builds = savedBuilds.read();
+  if (!builds[build.name]) return showMessage("That build isn't saved.");
+  if (!confirm(`Delete "${build.name}"?`)) return;
+  delete builds[build.name];
+  savedBuilds.write(builds);
+  draw();
+  showMessage("Deleted.");
+}
+
+async function copyCode() {
+  const code = makeBuildCode(build);
+  try {
+    await navigator.clipboard.writeText(code);
+    showMessage("Copied. In game: /build, a space, then paste.");
+  } catch {
+    prompt("Copy this:", code);
+  }
+}
+
+function pasteCode() {
+  const code = prompt("Paste a build code:");
+  if (!code) return;
+  let worked = false;
+  try {
+    worked = loadBuild(readBuildCode(code));
+  } catch {
+    // Not a build code at all.
+  }
+  draw();
+  showMessage(worked ? "Loaded." : "That code didn't work.");
+}
+
+function maxAllBuffs() {
+  for (const source of buffSources()) {
+    for (const buff of source.b) {
+      if (isAlwaysOn(buff)) continue;
+      const key = switchKey(source, buff);
+      build.on[key] = Math.max(build.on[key] || 0, buff.m || 1);
+    }
+  }
+}
+
+// These change something and then need a redraw.
+const REDRAW_ACTIONS = {
+  new: () => (build = emptyBuild(build.cls)),
+  "clear-talents": () => (build.tal = []),
+  "clear-stimm": () => (build.stim = []),
+  "all-off": () => (build.on = {}),
+  "all-on": maxAllBuffs,
+};
+const OTHER_ACTIONS = { save: saveBuild, delete: deleteBuild, copy: copyCode, paste: pasteCode };
+
+function clickTalent(nodeId, isStimm) {
+  const tree = treeFor(isStimm);
+  const node = tree.nodes.find(option => option.id === nodeId);
+  build[isStimm ? "stim" : "tal"] = toggleTalent(tree, takenIn(isStimm), node);
+  if (node.ty !== "start") draw();
+  showTalentDetails(nodeId, isStimm);
+}
+
+function useWeapon(id) {
+  changeWeapon(handOf(baseWeapons[id]), id);
+  view.tab = "build";
+  draw();
+}
+
+document.addEventListener("click", ({ target }) => {
+  const button = target.closest("button");
+  if (!button) return;
+  const { tab, weapon, node, stimm, action } = button.dataset;
+
+  if (tab) {
+    view.tab = tab;
+    draw();
+  } else if (weapon) {
+    useWeapon(weapon);
+  } else if (node) {
+    clickTalent(node, stimm === "1");
+  } else if (REDRAW_ACTIONS[action]) {
+    REDRAW_ACTIONS[action]();
+    draw();
+  } else {
+    OTHER_ACTIONS[action]?.();
+  }
+});
+
+for (const event of ["mouseover", "focusin"]) {
+  document.addEventListener(event, ({ target }) => {
+    const node = target.closest?.(".node");
+    if (node) showTalentDetails(node.dataset.node, node.dataset.stimm === "1");
+  });
+}
+
+/* ---- Start ---- */
+
+try {
+  loadBuild(JSON.parse(localStorage.dtLast || "null"));
+} catch {
+  // Nothing saved, or the browser blocks storage.
+}
+draw();

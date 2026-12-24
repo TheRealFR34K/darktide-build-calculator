@@ -1,0 +1,341 @@
+// The Build page: pick your gear, and see everything that isn't about one specific enemy.
+
+function buildPage() {
+  const cards = [
+    weaponPicker("m"),
+    weaponPicker("r"),
+    curioPicker(),
+    youCard(),
+    build.cls === "dauntless" ? faithCard() : rechargeCard(),
+    build.cls === "psyker" ? perilCard() : "",
+    holdingCard(),
+    resistanceCard(),
+    teammatesCard(),
+    weaponCard("m"),
+    weaponCard("r"),
+    buffSwitches(),
+  ];
+  return `<div class="grid">${cards.join("")}</div>`;
+}
+
+/* ---- Picking gear ---- */
+
+function weaponPicker(hand) {
+  const slot = slotOf(hand);
+  const chosen = build[hand];
+  const weapon = equipped(hand);
+  const options = weaponsFor(slot, build.cls);
+  const families = [...new Set(options.map(choice => choice.family))];
+
+  const groups = families.map(family => {
+    const marks = options.filter(choice => choice.family === family);
+    return `<optgroup label="${escapeHtml(family)}">
+      ${marks.map(mark => option(mark.id, weaponName(mark), chosen.id)).join("")}
+    </optgroup>`;
+  });
+  const picker = dropdown(hand + ".id", option("", "Pick a weapon", chosen.id) + groups.join(""));
+  return card(slot === "melee" ? "Melee" : "Ranged", picker + (weapon ? weaponOptions(hand, weapon) : ""));
+}
+
+function weaponOptions(hand, weapon) {
+  const chosen = build[hand];
+  const { score } = weaponRatings[weapon.id];
+  const perks = perksFor(weapon.slot);
+
+  return `
+    <p class="scores">${RATING_NAMES.map(name => `${name} ${scoreBadge(score[name])}`).join(" ")}</p>
+    ${dumpStatPicker(hand, weapon)}
+    ${[0, 1].map(index => blessingPicker(hand, weapon, index)).join("")}
+    ${[0, 1].map(index => perkPicker(hand, perks, index)).join("")}
+    ${perkDetails(chosen.p.map(id => perks.find(perk => perk.id === id)))}`;
+}
+
+function dumpStatPicker(hand, weapon) {
+  const dumped = build[hand].d;
+  const options =
+    option("", "Pick the stat you're dumping", dumped) +
+    weapon.stats.map(stat => option(stat.k, stat.n, dumped)).join("");
+  const summary = dumped
+    ? weapon.stats.map(stat => `${escapeHtml(stat.n)} ${stat.k === dumped ? "<b>60</b>" : "80"}`).join(", ")
+    : "Nothing picked yet, so this counts all five stats at 80. No real roll does that.";
+  return `<label>Dump stat${dropdown(hand + ".d", options)}</label>${note(summary)}`;
+}
+
+function blessingPicker(hand, weapon, index) {
+  const chosen = build[hand].b;
+  const all = blessingsFor(weapon);
+  const options = all.filter(blessing => blessing.id !== chosen[1 - index]);
+  const picked = all.find(blessing => blessing.id === chosen[index]);
+  return `
+    <label>Blessing ${index + 1}${dropdown(
+      `${hand}.b.${index}`,
+      option("", "None", "") + options.map(blessing => option(blessing.id, blessing.n, chosen[index])).join(""),
+    )}</label>
+    ${note(gameText(picked?.ds))}
+    ${hiddenDetails(picked)}`;
+}
+
+function perkPicker(hand, perks, index) {
+  const chosen = build[hand].p;
+  const options = perks.filter(perk => perk.id !== chosen[1 - index]);
+  return `<label>Perk ${index + 1}${dropdown(
+    `${hand}.p.${index}`,
+    option("", "None", "") + options.map(perk => option(perk.id, perk.ds, chosen[index])).join(""),
+  )}</label>`;
+}
+
+function curioPicker() {
+  const perks = perksFor("gadget");
+  const types = Object.entries(CURIOS).map(([id, type]) => [id, type.name]);
+
+  const curios = build.cur.map((curio, index) => {
+    const type = dropdown(`cur.${index}.t`, option("", "Empty", curio.t) + optionList(types, curio.t));
+    const perkPickers = [0, 1, 2].map(slot =>
+      dropdown(
+        `cur.${index}.p.${slot}`,
+        option("", "No perk", curio.p[slot]) + perks.map(perk => option(perk.id, perk.ds, curio.p[slot])).join(""),
+      ),
+    );
+    return `<div class="curio">${type}${perkPickers.join("")}</div>`;
+  });
+
+  const usedPerks = [...new Set(build.cur.flatMap(curio => curio.p))].map(id => perks.find(perk => perk.id === id));
+  return card("Curios", curios.join("") + perkDetails(usedPerks));
+}
+
+/* ---- You ---- */
+
+function youCard() {
+  const always = playerDefence(false);
+  const switched = playerDefence(true);
+  const row = (name, show) => [name, show(always), show(switched)];
+
+  const weaponRow = (hand, name, show) => {
+    const weapon = equipped(hand);
+    return [name, ...[false, true].map(useSwitches => show(totalStats(weapon.slot, useSwitches), weapon))];
+  };
+  const armed = HANDS.filter(equipped);
+  const handName = hand => (hand === "m" ? "Melee" : "Ranged");
+
+  return card(
+    "You, on " + escapeHtml(currentDifficulty().n),
+    table(
+      ["", "Always on", "With your switches"],
+      [
+        row("Toughness", you => whole(you.toughness)),
+        row("Health", you => whole(you.health)),
+        row("Damage taken", you => percent(generalDamageTaken(you.stats))),
+        row("Toughness damage taken", you =>
+          percent(
+            multiplier(you.stats, "toughness_damage_taken_multiplier") *
+              multiplier(you.stats, "toughness_damage_taken_modifier"),
+          ),
+        ),
+        row("Toughness gained back", you => percent(multiplier(you.stats, "toughness_replenish_modifier"))),
+        ...armed.map(hand =>
+          weaponRow(hand, handName(hand) + " crit", (stats, weapon) => percent(critChance(stats, weapon))),
+        ),
+        ...armed.map(hand =>
+          weaponRow(hand, handName(hand) + " speed", (stats, weapon) => percent(attackSpeed(stats, weapon))),
+        ),
+        row(build.cls === "dauntless" ? "Faith regen" : "Ability regen", you =>
+          percent(multiplier(you.stats, "combat_ability_resource_regen_modifier")),
+        ),
+      ],
+    ),
+  );
+}
+
+/* ---- What you're holding ---- */
+
+function holdingCard() {
+  const items = heldItems();
+  const row = (name, show) => [name, ...items.map(item => withSwitches(show(item.always), show(item.switched)))];
+  const perSecond = value => (value ? oneDecimal(value) + " / s" : "none");
+  const regenRow = (name, allies, inMelee) => row(name, held => perSecond(held.toughnessRegen(allies, inMelee)));
+
+  const hasDog = ownDogCounts();
+  const dogCounts = hasDog ? [1, 2, 3, 4] : [1, 2, 3];
+
+  return card(
+    "What you're holding",
+    table(
+      ["", ...items.map(item => item.name)],
+      [
+        row("<b>Total stamina</b>", held => oneDecimal(held.stamina)),
+        row("Stamina regen", held => oneDecimal(held.staminaRegen) + " / s"),
+        row("Starts refilling after", held => upToTwoDecimals(held.staminaDelay) + " s"),
+        row("Empty to full", held => oneDecimal(held.staminaRefill) + " s"),
+        row("<b>Good dodges in a row</b>", held => whole(held.dodges)),
+        row("Dodge distance", held => percent(held.dodgeDistance)),
+        regenRow("<b>Toughness regen</b>, alone", 0),
+        ...(hasDog ? [regenRow("Just you and your dog", 1)] : []),
+        regenRow("1 ally close", 1),
+        regenRow("2 allies close", 2),
+        regenRow("3 allies close", 3),
+        ...dogCounts.map(dogs => regenRow(`3 allies + ${dogs} dog${dogs > 1 ? "s" : ""}`, 3 + dogs)),
+        regenRow("3 allies, enemies on you", 3, true),
+        row("Starts regenerating after", held => upToTwoDecimals(held.toughnessDelay) + " s"),
+      ],
+    ) +
+      note(`Toughness only comes back by itself when nothing is on you in melee, unless a talent says otherwise.
+        The ally rows don't count any dogs. Each dog close by counts like a teammate, unless its Arbitrator took
+        Ruthless Efficiency, Breaking Dissent or Lone Wolf. ${hasDog ? "Your own dog is one of the 4. " : ""}Kills and
+        talents are on the Toughness tab. Past the good dodges, each one gets shorter.`),
+  );
+}
+
+/* ---- Damage resistance ---- */
+
+const RESISTANCE_NAMES = {
+  ogryn_damage_taken_multiplier: "Ogryns",
+  monster_damage_taken_multiplier: "Bosses",
+  captain_damage_taken_multiplier: "Captains",
+  melee_damage_taken_multiplier: "All melee",
+  ranged_damage_taken_multiplier: "All ranged",
+  warp_damage_taken_multiplier: "Warp",
+  damage_taken_from_toxic_gas_multiplier: "Toxic gas",
+};
+const CORRUPTION_NAMES = {
+  corruption_taken_multiplier: "Corruption",
+  corruption_taken_grimoire_multiplier: "Grimoire corruption",
+};
+
+const isChanged = value => Math.abs(value - 1) > 1e-6;
+const generalDamageTaken = stats =>
+  multiplier(stats, "damage_taken_multiplier") * multiplier(stats, "damage_taken_modifier");
+
+// Lists { name, taken, total } for each resistance the build has. total also counts general damage reduction.
+function resistances(useSwitches) {
+  const stats = totalStats(null, useSwitches);
+  const general = generalDamageTaken(stats);
+  const found = [];
+  const add = (name, stat, extra = general) => {
+    const taken = multiplier(stats, stat);
+    if (isChanged(taken)) found.push({ name, taken, total: taken * extra });
+  };
+
+  // One curio perk can cover several enemies, so it's listed once under the perk's own name.
+  const covered = new Set();
+  for (const perk of perksFor("gadget")) {
+    const resistance = perk.b.find(buff => buff.s.startsWith("damage_taken_by_"));
+    if (!resistance) continue;
+    perk.b.forEach(buff => covered.add(buff.s));
+    add(perk.ds.match(/\(([^)]+)\)/)?.[1] || "?", resistance.s);
+  }
+
+  for (const stat of Object.keys(stats)) {
+    const enemy = enemiesById[stat.match(/^damage_taken_by_(.+)_multiplier$/)?.[1]];
+    if (enemy && !covered.has(stat)) add(enemy.n, stat);
+  }
+  for (const [stat, name] of Object.entries(RESISTANCE_NAMES)) add(name, stat);
+  for (const [stat, name] of Object.entries(CORRUPTION_NAMES)) add(name, stat, 1);
+  return { found, general };
+}
+
+function resistanceCard() {
+  const always = resistances(false);
+  const switched = resistances(true);
+  if (!switched.found.length) {
+    return card("Damage resistance", note("Nothing yet. Pick a resistance on a curio and the total shows up here."));
+  }
+
+  const describe = taken => (taken > 1.0005 ? `+${percent(taken - 1)} more` : `${percent(1 - taken)} less`);
+  const rows = switched.found.map(({ name, taken, total }) => {
+    const before = always.found.find(other => other.name === name)?.taken ?? 1;
+    return [`<b>${escapeHtml(name)}</b>`, withSwitches(describe(before), describe(taken)), `<b>${describe(total)}</b>`];
+  });
+  const general = isChanged(switched.general) ? ` (${describe(switched.general)} from everything)` : "";
+
+  return card(
+    "Damage resistance",
+    table(["From", "Specific resistance", "With everything on"], rows) +
+      note(`Same-type resistances multiply, so three 20% ones make 49%, not 60%. The last column adds your general damage
+        reduction${general}. Damage your toughness takes can be cut further, see "Toughness damage taken".`),
+  );
+}
+
+/* ---- Teammates and moving ---- */
+
+function teammatesCard() {
+  const REVIVE_SECONDS = 3;
+  const NET_SECONDS = 1;
+  const always = totalStats(null, false);
+  const switched = totalStats(null, true);
+  const row = (name, show) => [name, withSwitches(show(always), show(switched))];
+  const percentRow = (name, stat) => row(name, stats => percent(multiplier(stats, stat)));
+  const helpTime = base => stats => (base / multiplier(stats, "revive_speed_modifier")).toFixed(2) + " s";
+
+  return card(
+    "Teammates and moving",
+    table(
+      ["", ""],
+      [
+        row("<b>Revive, rescue or pull up a teammate</b>", helpTime(REVIVE_SECONDS)),
+        row("Cut someone out of a net", helpTime(NET_SECONDS)),
+        row("Extra wounds", stats => whole(stats.extra_max_amount_of_wounds || 0)),
+        percentRow("Block cost", "block_cost_multiplier"),
+        percentRow("Sprint stamina cost", "sprinting_cost_multiplier"),
+        percentRow("All stamina costs", "stamina_cost_multiplier"),
+        percentRow("Movement speed", "movement_speed"),
+        percentRow("Coherency size", "coherency_radius_modifier"),
+      ],
+    ),
+  );
+}
+
+/* ---- Buff switches ---- */
+
+function buffSwitches() {
+  const switches = [];
+  const unlisted = [];
+
+  for (const source of buffSources()) {
+    if (!source.b.length && source.ds) unlisted.push(source.n);
+    const groups = Object.groupBy(
+      source.b.filter(buff => !isAlwaysOn(buff)),
+      buff => switchKey(source, buff),
+    );
+    for (const [key, buffs] of Object.entries(groups)) switches.push(buffSwitch(key, source.n, buffs));
+  }
+
+  const missing = unlisted.length
+    ? `<details><summary>${unlisted.length} effects the numbers don't include</summary>
+        ${note(`These are real, but they aren't a simple stat, so read them yourself: ${unlisted.map(escapeHtml).join(", ")}.`)}
+      </details>`
+    : "";
+
+  return card(
+    "Buffs that come and go",
+    `${note("Switch on what you'd really have running. Always-on bonuses are already counted.")}
+    <p><button data-action="all-off">All off</button> <button data-action="all-on">Everything maxed</button></p>
+    ${switches.join("") || note("Nothing here yet. Pick talents and blessings first.")}
+    ${missing}`,
+    "wide",
+  );
+}
+
+function buffSwitch(key, name, buffs) {
+  const maxStacks = Math.max(1, ...buffs.map(buff => buff.m || 1));
+  const stacks = build.on[key] || 0;
+
+  const describe = ({ s: stat, v: value, ty: type }) => {
+    const sign = value > 0 ? "+" : "";
+    let amount = sign + percent(value);
+    if (type === "multiplicative_multiplier") amount = "×" + Number(value).toFixed(2);
+    else if (type === "value" && Math.abs(value) >= 1) amount = sign + value;
+    return escapeHtml(readableName(stat).toLowerCase()) + " " + amount;
+  };
+
+  const slider = `<input type="range" min="0" max="${maxStacks}" value="${stacks}" data-stacks="${escapeHtml(key)}">
+    <i>${stacks}/${maxStacks}</i>`;
+  return `
+    <div class="switch${stacks ? " on" : ""}">
+      <label>
+        <input type="checkbox" data-switch="${escapeHtml(key)}" data-max="${maxStacks}" ${stacks ? "checked" : ""}>
+        <b>${escapeHtml(name)}</b>
+      </label>
+      ${maxStacks > 1 ? slider : ""}
+      <small>${buffs.map(describe).join(", ")}</small>
+    </div>`;
+}
