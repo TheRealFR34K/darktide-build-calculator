@@ -147,6 +147,20 @@ nav button.on {
 .wide {
   grid-column: 1 / -1;
 }
+.columns {
+  margin: 14px 0;
+  columns: 3 330px;
+  column-gap: 14px;
+}
+.columns .card {
+  break-inside: avoid;
+}
+.columns td:not(:first-child) {
+  white-space: nowrap;
+}
+.columns td small {
+  white-space: normal;
+}
 
 .card {
   min-width: 0;
@@ -155,6 +169,9 @@ nav button.on {
   background: var(--panel);
   border: 1px solid var(--line);
   border-radius: 8px;
+}
+.grid + .card {
+  margin-top: 14px;
 }
 .grid .card {
   margin: 0;
@@ -349,4 +366,13 @@ th {
 }
 .bar-meter.health i {
   background: #a33f30;
+}
+
+.class-iconics ul:not(.hidden-details) {
+  columns: 340px;
+  margin: 8px 0;
+}
+.class-iconics > ul > li {
+  break-inside: avoid;
+  margin-bottom: 8px;
 }

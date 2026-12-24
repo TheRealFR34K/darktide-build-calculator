@@ -34,7 +34,30 @@ function statsAgainstEnemy(slot, useSwitches) {
       stats.onEnemy[stat] = isMultiplied ? current * Math.pow(value, stacks) : current + value * stacks;
     }
   }
+  addMarks(stats, enemiesById[view.enemy]);
+  if (isBlessed()) {
+    for (const armour of ARMOUR_IDS) stats.onEnemy[armour + "_damage"] = BLESSED_DAMAGE;
+  }
   return stats;
+}
+
+// Blessed enemies glow, take 35% less damage and soak up ten times the cleave.
+const BLESSED_DAMAGE = 1 + GAME.maelstrom.blessed.unarmored_damage;
+const isBlessed = () => view.blessed && !onHavoc();
+const WEAK_BOSS_HEALTH = GAME.maelstrom.bosses;
+const canBeWeakBoss = enemy => onMaelstrom() && !!WEAK_BOSS_HEALTH[enemy.id];
+
+function healthNow(enemy) {
+  let health = enemyHealth(enemy);
+  if (canBeWeakBoss(enemy) && view.weakBoss) health *= WEAK_BOSS_HEALTH[enemy.id];
+  if (isShrineBoss(enemy)) health *= GAME.event.bossHealth;
+  return health;
+}
+
+// The body part you're aiming at can have its own armour, and Rotten Armour turns heads and limbs Infested.
+function armourAt(enemy, isHead) {
+  if (isHead && isRotten(enemy)) return INFESTED;
+  return ARMOUR_IDS.indexOf((isHead && enemy.oz?.head) || enemy.a);
 }
 
 function damageDealtPage() {
@@ -43,9 +66,9 @@ function damageDealtPage() {
   const target = {
     enemy,
     isHead,
-    armour: ARMOUR_IDS.indexOf((isHead && enemy.oz?.head) || enemy.a),
-    health: enemyHealth(enemy),
-    mass: enemyMass(enemy),
+    armour: armourAt(enemy, isHead),
+    health: healthNow(enemy),
+    mass: enemyMass(enemy) * (isBlessed() ? GAME.maelstrom.blessed.consumed_hit_mass_modifier : 1),
   };
 
   const weapons = HANDS.map(equipped).filter(Boolean);
@@ -79,17 +102,39 @@ function damageDealtPage() {
     <p class="headline">${escapeHtml(enemy.n)}: <b>${whole(target.health)}</b> health on
       ${escapeHtml(currentDifficulty().n)}, hitting <b>${ARMOUR_NAMES[target.armour]}</b>.</p>
     ${results}
+    ${grenadeCard(target)}
+    ${ticksCard(target)}
     ${
       weapons.length
         ? note(`Weapons are figured with your dump stat at 60% and the rest at 80%. If you haven't picked one, all five count
-            as 80%. Bleed, burn and other damage over time aren't added in, so weapons that lean on those hit harder than this
-            says. Reloads and heat aren't counted, and shotguns assume every pellet lands. Meltagun beams and lightning staffs
-            only show single ticks.`)
+            as 80%. Bleed and burn are in their own table, not in the weapon numbers. Heat isn't counted, and shotguns assume every pellet lands. Meltagun beams use the average number
+            of hits, and lightning uses its average roll.`)
         : card("Nothing to show", "<p>Pick a weapon on the Build tab first.</p>")
     }`;
 }
 
+function markSwitches(enemy) {
+  const marks = possibleMarks(enemy);
+  if (!marks.length) return "";
+  const describe = mark =>
+    [
+      mark.taken && `takes ${percent(Math.abs(mark.taken - 1))} ${mark.taken < 1 ? "less" : "more"} damage`,
+      mark.ranged && `your gun does ${percent(-mark.ranged)} less`,
+      mark.deflects && `ignores ${percent(mark.deflects)} of shots and blasts`,
+      mark.nocrit && "can't be crit",
+      mark.when,
+    ]
+      .filter(Boolean)
+      .join(" ");
+  const boxes = marks.map(
+    mark => `<label><input type="checkbox" data-mark="${mark.id}" ${view.marks[mark.id] ? "checked" : ""}>
+      ${escapeHtml(mark.n)} <small>(${describe(mark)})</small></label>`,
+  );
+  return `<div class="bar"><b>Blight Marks</b> ${boxes.join("")}</div>`;
+}
+
 function enemyStateCard() {
+  const enemy = enemiesById[view.enemy];
   const statNames = HANDS.map(equipped)
     .filter(Boolean)
     .flatMap(weapon => Object.keys(totalStats(weapon.slot, true)));
@@ -117,7 +162,12 @@ function enemyStateCard() {
       <label>Staggered ${dropdown("v.stagger", optionList(staggers, String(view.stagger)))}</label>
       <label>Hit from ${dropdown("v.side", optionList(sides, view.side))}</label>
       ${states.join("")}
+      ${onHavoc() ? "" : viewSwitch("blessed", "Blessed by Nurgle (glowing)")}
+      ${canBeWeakBoss(enemy) ? viewSwitch("weakBoss", "Spawned as a specialist (40% health)") : ""}
+      ${canBeRotten(enemy) ? viewSwitch("rotten", "Rotten Armour") : ""}
+      ${canBeShrineBoss(enemy) ? viewSwitch("shrineBoss", "Shrine boss (+50% health, shrugs off huge hits)") : ""}
     </div>
+    ${markSwitches(enemy)}
     <div class="bar"><label>Brittleness
       <input type="range" min="0" max="100" step="2.5" value="${view.brittleness}" data-brittleness="1"> <b>${percent(view.brittleness / 100)}</b>
     </label></div>
@@ -155,8 +205,20 @@ function teamDebuffSwitch(debuff) {
     </div>`;
 }
 
+// Many attacks share the same numbers, so list those once.
+function mergeSameRows(rows) {
+  const groups = Object.values(Object.groupBy(rows, ([, ...numbers]) => numbers.join("|")));
+  return groups.map(group => {
+    const [[label, ...numbers]] = group;
+    const others = group.slice(1).map(([name]) => name);
+    if (!others.length) return [label, ...numbers];
+    return [`${label} <small title="${others.join(", ")}">and ${others.length} more like it</small>`, ...numbers];
+  });
+}
+
 function damageCard(weapon, { enemy, isHead, armour, health, mass }) {
   const CROWD = 6;
+  const isGun = weapon.slot === "ranged";
   const always = statsAgainstEnemy(weapon.slot, false);
   const switched = statsAgainstEnemy(weapon.slot, true);
   const attacks = attacksOf(weapon).filter(attack => attack.kind !== "push");
@@ -175,33 +237,42 @@ function damageCard(weapon, { enemy, isHead, armour, health, mass }) {
     stagger: Number(view.stagger),
     ranged: attack.ranged,
     explosion: attack.explosion,
+    ...markEffectsOnHits(enemy),
   });
+
+  // Rotten Armour only stops melee hits and shots, not blasts.
+  const toughnessTo = attack => (isRotten(enemy) && !attack.explosion ? rottenToughness() : 1);
 
   const perSecondRows = attacks
     .filter(attack => attack.isCombo || attack.swings[0].time)
     .map(attack => {
       const perSecond = (stats, ...crowd) => damagePerSecond(weapon, attack, stats, armour, hitOn(attack), ...crowd);
       const damage = perSecond(switched);
+      const withReloads = damageWithReloads(weapon, attack, switched, damage);
       return [
         escapeHtml(attack.label),
         whole(perSecond(always)),
         `<b>${whole(damage)}</b>`,
-        damage ? oneDecimal(health / damage) + " s" : "–",
+        damage ? oneDecimal((health * toughnessTo(attack)) / damage) + " s" : "–",
         attack.isCombo ? whole(perSecond(switched, CROWD, mass)) : "–",
+        ...(isGun ? [withReloads == null ? "–" : `<b>${whole(withReloads)}</b>`] : []),
       ];
     });
 
   const singleHitRows = attacks
     .filter(attack => attack.isSingle)
     .map(attack => {
-      const { profile } = attack.swings[0];
-      const damageOf = crit => hitDamage(profile, 1, armour, switched, { ...hitOn(attack), crit });
+      const { profile, hits = 1, target = 1, roll = 1, critChance: attackCrit } = attack.swings[0];
+      const canCrit = hits === 1 && attackCrit !== -1; // whole beams mix both, and sparks never crit
+      const damageOf = crit => roll * hitDamage(profile, target, armour, switched, { ...hitOn(attack), crit });
       const damage = damageOf(false);
       return [
         escapeHtml(attack.label),
-        `<b>${whole(damage)}</b>`,
-        whole(damageOf(true)),
-        damage > 0 ? whole(Math.ceil(health / damage)) : "never",
+        `<b>${whole(damage * hits)}</b>`,
+        canCrit ? whole(damageOf(true)) : "–",
+        damage > 0
+          ? whole(Math.ceil(hitsToKill(damage, health, isRotten(enemy) && !attack.explosion) / hits))
+          : "never",
         weapon.slot === "melee" ? enemiesHit(profile, switched, mass, weapon) : "–",
       ];
     });
@@ -209,9 +280,116 @@ function damageCard(weapon, { enemy, isHead, armour, health, mass }) {
   return card(
     weaponName(weapon),
     `<h3>Damage per second</h3>
-    ${table(["Attack", "Always on", "With switches", "Time to kill", `Into a crowd of ${CROWD}`], perSecondRows)}
-    <h3>Every single hit</h3>
-    ${table(["Attack", "Hit", "Crit", "Hits to kill", "Enemies per swing"], singleHitRows)}`,
+    ${table(["Attack", "Without buffs", "With your buffs", "Time to kill", `Into a crowd of ${CROWD}`, ...(isGun ? ["With reloads"] : [])], perSecondRows)}
+    ${isRotten(enemy) ? note("Rotten Armour is counted in the time and hits to kill. The damage is what you'd do without it.") : ""}
+    <details ${view.showHits ? "open" : ""} data-remember="showHits">
+      <summary>Every single hit</summary>
+      ${table(["Attack", "Hit", "Crit", "Hits to kill", "Enemies per swing"], mergeSameRows(singleHitRows))}
+    </details>`,
+    "wide",
+  );
+}
+
+/* ---- Grenades and damage over time ---- */
+
+const hitOnEnemy = enemy => ({
+  ...view.states,
+  versusEnemy: true,
+  enemyId: enemy.id,
+  tags: enemy.tg,
+  far: Number(view.far) > 0,
+  stagger: Number(view.stagger),
+  ...markEffectsOnHits(enemy),
+});
+
+function grenadeCard({ enemy, health }) {
+  const grenade = chosenGrenade();
+  if (!grenade) return "";
+
+  const armour = ARMOUR_IDS.indexOf(enemy.a); // blasts and bumps land on the body
+  const always = statsAgainstEnemy(null, false);
+  const switched = statsAgainstEnemy(null, true);
+  const hit = hitOnEnemy(enemy);
+
+  const rows = grenade.p.map(part => {
+    const damageOf = stats => grenadeDamage(grenade, part, enemy, armour, stats, hit);
+    const damage = damageOf(switched);
+    const label = part.l.includes("impact") ? "Direct hit" : part.l[0].toUpperCase() + part.l.slice(1);
+    return [
+      label,
+      whole(damageOf(always)),
+      `<b>${whole(damage)}</b>`,
+      damage ? whole(Math.ceil(health / damage)) : "never",
+    ];
+  });
+  if (grenade.pool) {
+    const { pool } = grenade;
+    const perSecond = stats => firePoolDamage(pool, armour, stats, hit) / pool.every;
+    rows.push([
+      `Standing in the fire, per second (lasts ${seconds(pool.dur)})`,
+      whole(perSecond(always)),
+      `<b>${whole(perSecond(switched))}</b>`,
+      "–",
+    ]);
+  }
+  return card(
+    escapeHtml(grenade.name),
+    table(["", "Without buffs", "With your buffs", "Number to kill"], rows) +
+      note(`Body hits only.${grenade.boss ? ` Its blast is ${percent(1 - grenade.boss)} weaker on bosses, which is counted.` : ""}
+        Fire and toxin it leaves on the enemy are in the table below.`),
+    "wide",
+  );
+}
+
+// Which kinds of ticks your build mentions, so the rest can stay folded away.
+const TICK_WORDS = {
+  bleed: /\bbleed/i,
+  flamer_assault: /\bburn/i,
+  warp_fire: /soulblaze/i,
+  phosphor_burn: /phosphor/i,
+  neurotoxin_interval_buff3: /toxin/i,
+};
+
+function ticksCard({ enemy }) {
+  const texts = buffSources().map(source => gameText(source.ds || ""));
+  const weaponIds = HANDS.map(equipped)
+    .filter(Boolean)
+    .map(weapon => weapon.id)
+    .join(" ");
+  const builtIn = {
+    flamer_assault: /flamer/,
+    warp_fire: /forcestaff_p2/,
+    phosphor_burn: /phosphor/,
+    neurotoxin_interval_buff3: /needlepistol_p1_m1/,
+    neurotoxin_interval_buff2: /needlepistol_p1_m2/,
+  };
+  const isUsed = tick => texts.some(text => TICK_WORDS[tick.id]?.test(text)) || !!builtIn[tick.id]?.test(weaponIds);
+
+  const armour = ARMOUR_IDS.indexOf(enemy.a);
+  const stats = statsAgainstEnemy(null, true);
+  const hit = hitOnEnemy(enemy);
+  const rowFor = tick => {
+    const stacks = clamp(Number(view.tickStacks[tick.id]) || Math.min(8, tick.m), 1, tick.m);
+    const damage = tickDamage(tick, stacks, armour, stats, hit);
+    const left = wholeTickDamage(tick, stacks, armour, stats, hit);
+    return [
+      tick.n,
+      `<input type="number" min="1" max="${tick.m}" value="${stacks}" data-tick="${tick.id}"> of ${tick.m}`,
+      oneDecimal(damage),
+      `<b>${whole(damage / tick.every)}</b>`,
+      `${whole(left.total)} over ${seconds(left.seconds)}`,
+    ];
+  };
+  const headings = ["", "Stacks on it", "Each tick", "Per second", "If you then leave it"];
+  const used = GAME.ticks.filter(isUsed);
+  const others = GAME.ticks.filter(tick => !isUsed(tick));
+
+  return card(
+    "Bleed, burn and toxin",
+    (used.length ? table(headings, used.map(rowFor)) : "<p>Nothing on your build causes these.</p>") +
+      `<details><summary>The other kinds</summary>${table(headings, others.map(rowFor))}</details>` +
+      note(`Set how many stacks you keep on it. Except for toxin, the first few do very little and later ones add much more.
+        Ticks can't crit or hit weakspots.`),
     "wide",
   );
 }

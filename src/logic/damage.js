@@ -35,16 +35,19 @@ const OVERDAMAGE_RATE = 0.25;
  * hit          ranged, explosion, crit, weakspot, weakspotType, far, side ("back" or "flank"),
  *              tags and enemyId (the enemy), hitzone (damage multiplier of the body part),
  *              stagger (0 to 3), and enemy states: burn, bleed, elec, tox, supp, fresh, busy.
+ *              tick is true for bleed, burn and so on, and powerShare scales the attack's power.
+ *              Marks and events add noCrits, deflects (chance to ignore shots and blasts), brackets and maxHealth.
  *              versusEnemy is false for plain numbers that aren't about a specific enemy.
  */
 function hitDamage(profile, targetIndex, armour, stats, hit = {}) {
+  if (hit.noCrits && hit.crit) hit = { ...hit, crit: false };
   const target = profile.t[Math.min(targetIndex, profile.t.length) - 1];
   const onEnemy = stats.onEnemy || {};
   const tags = hit.tags || [];
 
   const attack = {
     ranged: !!hit.ranged,
-    melee: !hit.ranged && !hit.explosion,
+    melee: !hit.ranged && !hit.explosion && !hit.tick,
     firstTarget: targetIndex === 1,
     special: !!profile.sp,
     countsAsRanged: !!hit.ranged || !!profile.car,
@@ -53,10 +56,13 @@ function hitDamage(profile, targetIndex, armour, stats, hit = {}) {
 
   // Damage before armour
   const useFarDamage = hit.far && target.f != null;
-  const power = (useFarDamage ? target.f : target.d) * powerMultiplier(stats, attack, hit);
+  const power = (useFarDamage ? target.f : target.d) * powerMultiplier(stats, attack, hit) * (hit.powerShare ?? 1);
   const flatBonus = attack.melee ? stats.melee_damage_bonus || 0 : 0;
   const buffs =
-    1 + attackBonuses(stats, attack) + (hit.versusEnemy ? enemyBonuses(stats, onEnemy, attack, hit, tags) : 0);
+    1 +
+    attackBonuses(stats, attack) +
+    profileBonuses(profile, stats) +
+    (hit.versusEnemy ? enemyBonuses(stats, onEnemy, attack, hit, tags) : 0);
   const beforeArmour = power * buffs * damageTaken(onEnemy, attack) + flatBonus;
 
   // Armour and rending
@@ -85,7 +91,9 @@ function hitDamage(profile, targetIndex, armour, stats, hit = {}) {
 
   const armourStat = ARMOUR_IDS[armour] + "_damage";
   const hitzone = ignoresHitzone(profile, tags) ? 1 : (hit.hitzone ?? 1);
-  return damage * hitzone * multiplier(stats, armourStat) * multiplier(onEnemy, armourStat);
+  damage *= hitzone * multiplier(stats, armourStat) * multiplier(onEnemy, armourStat);
+  if (hit.deflects && (hit.ranged || hit.explosion)) damage *= 1 - hit.deflects;
+  return hit.brackets ? softenBigHit(damage, hit.maxHealth, hit.brackets) : damage;
 }
 
 // profile.ih is true, or a list of the enemy types it applies to.
@@ -101,6 +109,9 @@ function powerMultiplier(stats, attack, hit) {
   if (hit.weakspot && attack.melee) total += bonus(stats, "melee_weakspot_power_modifier");
   return total;
 }
+
+// Bonuses only some attacks get, like burning damage or frag damage.
+const profileBonuses = (profile, stats) => asList(profile.sb).reduce((total, stat) => total + bonus(stats, stat), 0);
 
 // Damage bonuses that work on anything.
 function attackBonuses(stats, attack) {

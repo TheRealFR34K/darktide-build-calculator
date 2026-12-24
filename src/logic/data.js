@@ -58,8 +58,9 @@ const DIFFICULTIES = [
   { id: "d1", n: "Malice", ch: 3 },
   { id: "d2", n: "Heresy", ch: 4 },
   { id: "d3", n: "Damnation", ch: 5 },
-  { id: "d4", n: "Auric Damnation", ch: 5 },
-  { id: "d5", n: "Auric Maelstrom", ch: 5 },
+  { id: "d4", n: "Auric", ch: 5 },
+  { id: "d6", n: "Heresy Maelstrom", ch: 4, maelstrom: true },
+  { id: "d5", n: "Auric Maelstrom", ch: 5, maelstrom: true },
   ...GAME.havoc.map(rank => ({ id: "h" + rank.r, n: "Havoc " + rank.r, ...rank })),
 ];
 

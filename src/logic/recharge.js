@@ -22,12 +22,7 @@ function abilityRecharge(ability, useSwitches) {
   const isBlitz = ability.sl === "g";
   const prefix = isBlitz ? "grenade_ability_resource_" : "combat_ability_resource_";
 
-  let costMultiplier = multiplier(stats, prefix + "cost_per_use_modifier");
-  // A Psyker with no aura picked still has the default one, which makes abilities cheaper.
-  if (build.cls === "psyker" && !isBlitz && !takenTalents().some(node => node.ty === "aura")) {
-    costMultiplier += TIMERS.aura;
-  }
-
+  const costMultiplier = multiplier(stats, prefix + "cost_per_use_modifier");
   const cost = ((ability.cost || 0) + (stats[prefix + "flat_cost_per_use"] || 0)) * costMultiplier;
   const regen =
     (ability.rg || 0) * multiplier(stats, prefix + "regen_modifier") * multiplier(stats, prefix + "regen_multiplier");

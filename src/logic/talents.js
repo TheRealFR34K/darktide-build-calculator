@@ -56,4 +56,9 @@ function toggleTalent(tree, taken, node) {
 }
 
 const takenTalents = () => currentClass().nodes.filter(node => node.t && build.tal.includes(node.id));
+// What the class has for free. Its starting aura and abilities are replaced once you take another.
+function builtInTalents() {
+  const takenTypes = new Set(takenTalents().map(node => node.ty));
+  return currentClass().built.filter(talent => !takenTypes.has(talent.until_you_take));
+}
 const hasTalent = talent => takenTalents().some(node => node.t === talent);

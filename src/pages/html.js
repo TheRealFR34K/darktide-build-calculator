@@ -25,6 +25,6 @@ const scoreBadge = score => {
   return `<span class="score ${level}">${score}</span>`;
 };
 
-// Shows the always-on number, plus the one with buff switches when it's different.
+// Shows the number without buffs, plus the one with them when it's different.
 const withSwitches = (always, switched) =>
-  always === switched ? switched : `${always} <small>(${switched} with switches)</small>`;
+  always === switched ? switched : `${always} <small>(${switched} with buffs)</small>`;

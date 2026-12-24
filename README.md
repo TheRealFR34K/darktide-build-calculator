@@ -10,7 +10,10 @@ Build planner and damage calculator for Warhammer 40,000: Darktide, for every cl
 
 - Full talent trees, weapons, marks, blessings, perks and curios for each class
 - Your damage against any enemy, including brittle, marked, staggered or burning ones
+- Bleed, burn, grenades, full Meltagun beams, and damage per second with reloads counted
+- Maelstrom and Havoc modifiers, Blight Marks, and the live event
 - What enemies do to you, on any difficulty or Havoc rank
+- What each class gets for free, before any talents
 - Toughness, stamina, ability recharge, revive speed and more
 - The hidden details behind talents and blessings: triggers, timers, stack limits
 
@@ -41,11 +44,13 @@ After changing something, run `python make.py`, then `node tests/run.js`. There'
 
 ## Where the numbers come from
 
-They're read from the [public Darktide source code dump](https://github.com/Aussiemon/Darktide-Source-Code), version 1.14.3. The tests compare the calculator with the game's own damage code on 2,580 random hits, and it matches on all of them. Damage you take uses the game's formulas, but hasn't been measured in game.
+They're read from the [public Darktide source code dump](https://github.com/Aussiemon/Darktide-Source-Code), version 1.14.3. The tests compare the calculator with the game's own damage code on 3,000 random hits, ticks and blasts, and it matches on all of them.
+
+The Meltagun and Electrokinetic staff were also measured in the Psykhanium, and the tests include those shots. The blessing lists are the ones Hadron shows. Damage you take uses the game's formulas, but hasn't been measured in game.
 
 The scripts that read the numbers also need files from an installed copy of the game, which aren't included.
 
-Not counted: bleed and burn ticks, grenades, reload time in damage per second, and Maelstrom modifiers.
+Only enemies and events you can run into right now are listed. `how-the-numbers-are-made/in-play.json` controls that.
 
 ## The optional mod
 
@@ -60,6 +65,6 @@ Read this first, because it acts on your account through the game's own menus:
 
 ---
 
-Made by FR34K, with help from Gus, an AI assistant.
+Made by FR34K, with help from Gus, his clanka.
 
 Fan-made and unofficial. Not affiliated with Fatshark or Games Workshop.

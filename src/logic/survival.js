@@ -63,6 +63,9 @@ function incomingDamage(stats, attack, strength) {
   damage *= multiplier(stats, "damage_taken_multiplier") * modifier;
   if (isMelee) damage *= multiplier(stats, "melee_damage_taken_multiplier");
   if (isRanged) damage *= multiplier(stats, "ranged_damage_taken_multiplier");
+  if (onEventMission() && view.recklessAttacker) {
+    damage *= 1 + GAME.event.marks.find(mark => mark.id === "reckless").deals;
+  }
   return damage * multiplier(stats, `damage_taken_by_${attack.b}_multiplier`);
 }
 
@@ -176,9 +179,13 @@ function hitSchedule(attack, { maxHits = Infinity, maxTime = Infinity, accuracy 
 
 function gunBurst(attack) {
   const difficulty = currentDifficulty();
+  const blessedShots = view.blessedAttacker && !difficulty.r ? GAME.maelstrom.blessed.minion_num_shots_modifier : 1;
   const lookUp = (list, fallback) => (list ? forChallenge(list, difficulty.ch) : fallback);
   return {
-    shots: Math.max(1, Math.round(lookUp(attack.ns, 1) * (difficulty.en_ranged_minion_num_shots_modifier || 1))),
+    shots: Math.max(
+      1,
+      Math.round(lookUp(attack.ns, 1) * (difficulty.en_ranged_minion_num_shots_modifier || 1) * blessedShots),
+    ),
     timePerShot: lookUp(attack.tps, 0.5) / (1 + (difficulty.en_ranged_ranged_attack_speed || 0)),
     pause: lookUp(attack.cd, 2),
   };

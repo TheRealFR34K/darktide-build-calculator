@@ -226,6 +226,21 @@ function weapon0(name, roll, dump)
       add("hit", a.damage_profile, nil, nil)
     end
     add("powered", a.damage_profile_special_active)
+    -- Blitzes use the same kind of action but have no burst, so only the staff matches this.
+    if a.kind == "chain_lightning" and a.damage_profile and a.stop_time then
+      local small_hits = BT[a.target_buff]
+      add("spark", small_hits.interval_attack_damage_profile)
+      x.lightning = {
+        lasts = a.stop_time[#a.stop_time],
+        every = (small_hits.interval[1] + small_hits.interval[2]) / 2,
+        jumps = a.chain_settings.max_jumps,
+        rolls = {},
+      }
+      -- The game rolls each target's damage between two limits, so this keeps the middle.
+      for i, roll in ipairs(a.damage_profile.random_damage) do
+        x.lightning.rolls[i] = (roll.min + roll.max) / 2
+      end
+    end
     for _, k in ipairs({ "hit_stickyness_settings", "hit_stickyness_settings_special_active" }) do
       local s = a[k]
       if type(s) == "table" and type(s.damage) == "table" then
@@ -669,6 +684,85 @@ Localize = function(k, _, fv)
 end
 TLP = require("scripts/ui/views/talent_builder_view/utilities/talent_layout_parser")
 TVP = require("scripts/utilities/trait_value_parser")
+-- Fills in a talent's name, text, effects and hidden details.
+local function describe_talent(e, cls, id)
+  local T = AT[cls] and AT[cls][id]
+  if not T then
+    return
+  end
+  e.t = id
+  local ok, s = pcall(TLP.talent_title, T, 1)
+  e.n = ok and s or PYLOC(tostring(T.display_name))
+  local ok2, s2 = pcall(TLP.talent_description, T, 1)
+  if ok2 then
+    e.ds = s2
+  else
+    ERR[cls .. ":" .. id] = s2
+    e.ds = PYLOC(tostring(T.description))
+  end
+  local bn = {}
+  strs(T, bn, 0)
+  for q in pairs(bn) do
+    if BS.stat_buff_types[q] then
+      bn[q] = nil
+    end
+  end
+  e.b = {} -- a stat's name in the talent text isn't a buff
+  for b in pairs(bn) do
+    for _, q in ipairs(buff(b)) do
+      e.b[#e.b + 1] = q
+    end
+  end
+  e.h = {}
+  local ns = keysof(bn) or {}
+  for _, b in ipairs(ns) do
+    local x = hid(b)
+    if x then
+      e.h[#e.h + 1] = x
+    end
+  end
+end
+
+-- What a class has before it takes any talents. The starting aura and abilities go away once you pick another.
+function built_in(cls)
+  local list = {}
+  for id, slot in pairs(AR[cls].base_talents or {}) do
+    local T = AT[cls][id]
+    local e = {}
+    describe_talent(e, cls, id)
+    if T.coherency then
+      e.until_you_take = "aura"
+    elseif slot.target_slot == "slot_combat_ability" then
+      e.until_you_take = "ability"
+    elseif slot.target_slot == "slot_grenade_ability" then
+      e.until_you_take = "tactical"
+    end
+    -- A few have no title in the game, only a working name like "Helping Hand - what it does".
+    if not e.n or e.n == "" then
+      e.n = tostring(T.name):match("^(.-) %- ") or T.name
+    end
+    -- Thick Skin lists its dodge bonus twice: during the dodge and just after it. They never overlap.
+    local while_active = {}
+    for _, effect in ipairs(e.b) do
+      if effect.k == "cond" then
+        while_active[effect.s .. effect.v] = true
+      end
+    end
+    for i = #e.b, 1, -1 do
+      if e.b[i].k == "proc" and while_active[e.b[i].s .. e.b[i].v] then
+        table.remove(e.b, i)
+      end
+    end
+    -- The Sister's empty ability slots have placeholder text, so they're left out.
+    if not id:find("_dummy_") then
+      list[#list + 1] = e
+    end
+  end
+  table.sort(list, function(a, b)
+    return a.t < b.t
+  end)
+  return list
+end
 function talents(cls, spec)
   local ar = AR[cls]
   local pth = ar.talent_layout_file_path
@@ -709,40 +803,7 @@ function talents(cls, spec)
     if type(e.grp) ~= "string" then
       e.grp = nil
     end
-    local T = AT[cls] and AT[cls][n.talent]
-    if T then
-      e.t = n.talent
-      local ok, s = pcall(TLP.talent_title, T, 1)
-      e.n = ok and s or PYLOC(tostring(T.display_name))
-      local ok2, s2 = pcall(TLP.talent_description, T, 1)
-      if ok2 then
-        e.ds = s2
-      else
-        ERR[cls .. ":" .. n.talent] = s2
-        e.ds = PYLOC(tostring(T.description))
-      end
-      local bn = {}
-      strs(T, bn, 0)
-      for q in pairs(bn) do
-        if BS.stat_buff_types[q] then
-          bn[q] = nil
-        end
-      end
-      e.b = {} -- a stat's name in the talent text isn't a buff
-      for b in pairs(bn) do
-        for _, q in ipairs(buff(b)) do
-          e.b[#e.b + 1] = q
-        end
-      end
-      e.h = {}
-      local ns = keysof(bn) or {}
-      for _, b in ipairs(ns) do
-        local x = hid(b)
-        if x then
-          e.h[#e.h + 1] = x
-        end
-      end
-    end
+    describe_talent(e, cls, n.talent)
     out.nodes[#out.nodes + 1] = e
   end
   return out
@@ -1077,19 +1138,12 @@ function threats()
   }) do
     local b = BT[h[1]]
     if b then
-      add(
-        h[1],
-        h[2],
-        b.damage_template,
-        "tick",
-        b.power_level.player or b.power_level.default,
-        {
-          n = h[2],
-          iv = type(b.interval) == "table" and b.interval[1] or b.interval,
-          sc = b.power_level_scale_per_tick,
-          hz = true,
-        }
-      )
+      add(h[1], h[2], b.damage_template, "tick", b.power_level.player or b.power_level.default, {
+        n = h[2],
+        iv = type(b.interval) == "table" and b.interval[1] or b.interval,
+        sc = b.power_level_scale_per_tick,
+        hz = true,
+      })
     else
       ERR["hazard:" .. h[1]] = "missing"
     end

@@ -4,6 +4,15 @@
 const view = {
   tab: "build",
 
+  // Maelstrom missions
+  maelstromCooldown: false,
+  maelstromGrenades: false,
+
+  // Event missions
+  event: false,
+  shrines: 0,
+  inCircle: false,
+
   // Damage I deal
   enemy: "chaos_ogryn_executor",
   aim: "head",
@@ -13,6 +22,13 @@ const view = {
   brittleness: 0,
   states: {},
   debuffs: {},
+  blessed: false,
+  weakBoss: false,
+  rotten: false,
+  shrineBoss: false,
+  marks: {},
+  showHits: false,
+  tickStacks: {},
 
   // Enemy damage on me
   attacker: "Crusher",
@@ -23,6 +39,8 @@ const view = {
   accuracy: 100,
   movement: "stand",
   startToughness: 100,
+  blessedAttacker: false,
+  recklessAttacker: false,
 
   // Toughness: how often each source happens
   recovery: {},
@@ -108,6 +126,7 @@ function header() {
     <div class="bar">
       <label>Class ${dropdown("cls", optionList(classes, build.cls))}</label>
       <label>Difficulty ${dropdown("diff", optionList(difficulties, build.diff))}</label>
+      ${missionSwitches()}
       <label>Build <input type="text" value="${escapeHtml(build.name)}" data-field="name" placeholder="Name it"></label>
       <button data-action="save">Save</button>
       ${dropdown("load", buildMenu)}
@@ -118,6 +137,23 @@ function header() {
       <span id="message"></span>
     </div>
     <nav>${tabs.join("")}</nav>`;
+}
+
+const viewSwitch = (setting, text) =>
+  `<label><input type="checkbox" data-toggle="${setting}" ${view[setting] ? "checked" : ""}> ${text}</label>`;
+
+// What the mission itself changes about you. What it changes about enemies is on the damage pages.
+function missionSwitches() {
+  if (onMaelstrom()) {
+    return viewSwitch("maelstromCooldown", "Faster abilities (-20%)") + viewSwitch("maelstromGrenades", "+2 grenades");
+  }
+  if (!canHaveEvent()) return "";
+  const eventSwitch = viewSwitch("event", `Event: ${escapeHtml(GAME.event.n)}`);
+  if (!view.event) return eventSwitch;
+  const shrines = [0, 1, 2, 3].map(count => [String(count), String(count)]);
+  return `${eventSwitch}
+    <label>Shrines defended ${dropdown("v.shrines", optionList(shrines, String(view.shrines)))}</label>
+    ${viewSwitch("inCircle", "Inside a shrine's circle")}`;
 }
 
 function showMessage(text) {
@@ -153,6 +189,7 @@ function changeField(field, value) {
   if (field === "cls") changeClass(value);
   else if (field === "load") loadFromMenu(value);
   else if (field === "m.id" || field === "r.id") changeWeapon(field[0], value);
+  else if (field === "v.shrines") view.shrines = Number(value);
   else if (field.startsWith("v.")) view[field.slice(2)] = value;
   else setBuildField(field, value);
 }
@@ -164,13 +201,29 @@ function changeSetting(input) {
 }
 
 document.addEventListener("change", ({ target }) => {
-  const { field, setting, state, brittleness, debuff, debuffStacks, switch: buff, stacks, recovery } = target.dataset;
+  const {
+    field,
+    setting,
+    state,
+    brittleness,
+    debuff,
+    debuffStacks,
+    switch: buff,
+    stacks,
+    recovery,
+    toggle,
+    tick,
+    mark,
+  } = target.dataset;
   const number = Number(target.value) || 0;
   const stacksIfChecked = target.checked ? Number(target.dataset.max) : 0;
 
   if (field) changeField(field, target.value);
   else if (setting) changeSetting(target);
   else if (state) view.states[state] = target.checked;
+  else if (toggle) view[toggle] = target.checked;
+  else if (mark) view.marks[mark] = target.checked;
+  else if (tick) view.tickStacks[tick] = number;
   else if (brittleness) view.brittleness = number;
   else if (debuff) view.debuffs[debuff] = stacksIfChecked;
   else if (debuffStacks) view.debuffs[debuffStacks] = number;
@@ -292,4 +345,13 @@ try {
 } catch {
   // Nothing saved, or the browser blocks storage.
 }
+// Keeps a folded section the way you left it when the page redraws.
+document.addEventListener(
+  "toggle",
+  ({ target }) => {
+    if (target.dataset?.remember) view[target.dataset.remember] = target.open;
+  },
+  true,
+);
+
 draw();

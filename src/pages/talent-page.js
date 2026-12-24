@@ -37,6 +37,7 @@ function talentPage(isStimm) {
       <button data-action="${isStimm ? "clear-stimm" : "clear-talents"}">Clear</button>
       <span class="note">Click to take or drop. Hover or tap for the details.</span>
     </div>
+    ${isStimm ? "" : classIconics()}
     <div id="talent-details">Point at a talent to read it.</div>
     <div class="talent-tree">
       <div style="position:relative;width:${place.width}px;height:${place.height}px">
@@ -44,6 +45,19 @@ function talentPage(isStimm) {
         ${buttons.join("")}
       </div>
     </div>`;
+}
+
+// What the class gets for free. The starting aura and abilities drop off once you pick another.
+function classIconics() {
+  const active = builtInTalents();
+  const items = currentClass().built.map(talent => {
+    const replaced = active.includes(talent) ? "" : " <em>(replaced by one you picked)</em>";
+    return `<li><b>${gameText(talent.n)}</b>${replaced}<br>${gameText(talent.ds)}${hiddenDetails(talent)}</li>`;
+  });
+  return `<details class="class-iconics" open>
+    <summary>Class Iconic: what every ${escapeHtml(currentClass().name)} gets for free</summary>
+    <ul>${items.join("")}</ul>
+  </details>`;
 }
 
 // Fits the game's own node positions onto the page.

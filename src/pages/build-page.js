@@ -1,10 +1,8 @@
 // The Build page: pick your gear, and see everything that isn't about one specific enemy.
 
 function buildPage() {
-  const cards = [
-    weaponPicker("m"),
-    weaponPicker("r"),
-    curioPicker(),
+  const pickers = [weaponPicker("m"), weaponPicker("r"), curioPicker()];
+  const results = [
     youCard(),
     build.cls === "dauntless" ? faithCard() : rechargeCard(),
     build.cls === "psyker" ? perilCard() : "",
@@ -13,10 +11,17 @@ function buildPage() {
     teammatesCard(),
     weaponCard("m"),
     weaponCard("r"),
-    buffSwitches(),
   ];
-  return `<div class="grid">${cards.join("")}</div>`;
+  return `
+    ${build.m.id || build.r.id ? "" : startHere()}
+    <div class="grid">${pickers.join("")}</div>
+    <div class="columns">${results.join("")}</div>
+    ${buffSwitches()}`;
 }
+
+const startHere = () =>
+  note(`<b>New here?</b> Pick your class and difficulty up top, then your weapons. Take talents on the Talents tab, and open
+    Damage I deal to see what it does. Or pick something under Load a build to look at a finished one.`);
 
 /* ---- Picking gear ---- */
 
@@ -120,7 +125,7 @@ function youCard() {
   return card(
     "You, on " + escapeHtml(currentDifficulty().n),
     table(
-      ["", "Always on", "With your switches"],
+      ["", "Without buffs", "With your buffs"],
       [
         row("Toughness", you => whole(you.toughness)),
         row("Health", you => whole(you.health)),
@@ -306,8 +311,8 @@ function buffSwitches() {
     : "";
 
   return card(
-    "Buffs that come and go",
-    `${note("Switch on what you'd really have running. Always-on bonuses are already counted.")}
+    "Your buffs",
+    `${note("These come and go in a fight, so switch on the ones you'd really have running. Bonuses that never turn off are already counted.")}
     <p><button data-action="all-off">All off</button> <button data-action="all-on">Everything maxed</button></p>
     ${switches.join("") || note("Nothing here yet. Pick talents and blessings first.")}
     ${missing}`,

@@ -23,6 +23,8 @@ SCRIPTS = [
     "logic/survival.js",
     "logic/handling.js",
     "logic/recharge.js",
+    "logic/ticks.js",
+    "logic/mission.js",
     "logic/build-code.js",
     "logic/ready-made.js",
     "pages/html.js",

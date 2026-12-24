@@ -34,8 +34,8 @@ function damageTakenPage() {
     ${everyEnemy()}
     ${note("Both lists start from full toughness.")}
     ${note(`Hit timing is estimated from the enemy's attack animations. Getting toughness back between hits isn't counted here.
-      Auric uses Damnation's damage numbers, and Maelstrom's random modifiers aren't included. For Expeditions, pick the same
-      difficulty here; their weather hazards aren't in yet.`)}`;
+      Enemies hit exactly as hard on Auric as on Damnation, there are just more of them. For Expeditions, pick the same
+      difficulty here. Their weather hazards aren't in yet.`)}`;
 }
 
 function simulateHits(player, attack) {
@@ -99,6 +99,8 @@ function attackControls(attack, options) {
     <label>Count by ${dropdown("v.countBy", optionList(countModes, view.countBy))}</label>
     ${view.countBy === "hits" ? numberInput("Hits", "hits", 'min="1" max="500"') : bySeconds}
     <label>You're ${dropdown("v.movement", optionList(movements, view.movement))}</label>
+    ${onHavoc() || attack.ty !== "ranged" ? "" : viewSwitch("blessedAttacker", "Blessed by Nurgle")}
+    ${onEventMission() ? viewSwitch("recklessAttacker", "Near an Aura of Recklessness") : ""}
     ${numberInput("Toughness at start", "startToughness", 'min="0" max="100"', "%")}
   </div>`;
 }

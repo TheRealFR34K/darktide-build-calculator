@@ -14,6 +14,12 @@ Everything here is read from the game's code by `how-the-numbers-are-made/`. Not
 | `breeds` | Enemies |
 | `threats` | Enemy attacks |
 | `havoc` | Modifiers for each Havoc rank |
+| `maelstrom` | What each Maelstrom modifier changes |
+| `rotten`, `marks` | Rotten Armour, and the Blight Marks bosses can get |
+| `event` | The live event, if there is one |
+| `ticks` | Bleed, burn and other damage over time |
+| `grenades` | Grenades and other thrown blitzes |
+| `bosses` | Ids of the enemies that count as bosses |
 | `debuffs` | Debuffs that raise the whole team's damage |
 | `timers`, `blitz`, `psyblitz` | Recharge timers, and handling while holding a blitz |
 
@@ -23,13 +29,21 @@ Armour lists always go: Unarmoured, Flak, Unyielding, Maniac, Carapace, Infested
 
 `fam` family id, `slot` melee or ranged, `cls` classes that can use it, `stats` its five stats, `card` the damage on the in-game card, `clip` and `res` ammo, `rl` reload time, `dodge` [good dodges, distance, limit], `stam` stamina, `sprint` sprint cost, `tr` and `td` toughness regen speed and delay, `bu` whether it can stop unblockable attacks, `inb` built-in debuffs, `dump` what changes when each stat drops to 60.
 
-**Actions** (`acts`): `k` kind, `c` what it chains into and when, `si` starting input, `ts` speed, `tt` total time, `ds` when the hit lands, `cc` extra crit chance, `ammo` ammo per shot, `fr` time between shots, `ms` shots per burst, `cd` charge time, `p` damage profiles.
+**Actions** (`acts`): `k` kind, `c` what it chains into and when, `si` starting input, `ts` speed, `tt` total time, `ds` when the hit lands, `cc` extra crit chance, `ammo` ammo per shot, `fr` time between shots, `ms` shots per burst, `cd` charge time, `lightning` how long a lightning zap lasts, how often it sparks, how far it jumps and its average damage roll, `p` damage profiles.
 
 **Damage profiles**: `l` which part of the attack it is, `st` light or heavy, `hm` cleave, `pel` pellets, `cnt` ticks, `t` one entry for each enemy hit in the same swing.
 
 **Each enemy hit**: `d` damage up close, `f` damage far away, `a` and `c` armour multipliers (normal and crit), `af` and `cf` the same far away, `fb`, `fn`, `cb`, `cm`, `cv` weakspot and crit bonuses.
 
+## Damage over time
+
+**Ticks**: `every` seconds between ticks, `dur` duration, `m` max stacks, `even` whether every stack does the same damage, `burns` whether it counts as burning, `p` damage profile.
+
+Their damage profiles can also have `sb` and `psb` (stats that raise them) and `pw` (power).
+
 ## Talents, blessings and perks
+
+Each class also has `built`: what it gets for free. `until_you_take` is the kind of talent that replaces it.
 
 `n` name, `ds` description, `b` effects, `h` hidden details. Talents also have `x` and `y`, `par` and `ch` (what they connect to), `ty` type, `cost`, `q` points needed first, and `ex` a group you can only pick one from.
 

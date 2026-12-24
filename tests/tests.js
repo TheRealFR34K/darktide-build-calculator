@@ -13,7 +13,10 @@ function runTests(damageCases, { skipKnownNumbers = false } = {}) {
   if (!skipKnownNumbers) testKnownNumbers(check, isClose);
   testTalentRules(check);
   testEveryPage(check);
+  if (!skipKnownNumbers) testRealMeltagunShots(check);
+  if (!skipKnownNumbers) testRealLightningZaps(check);
   testVeryTankyBuild(check);
+  if (!skipKnownNumbers) testMissionModifiers(check, isClose);
 
   build = emptyBuild("veteran");
   return problems;
@@ -28,6 +31,10 @@ const talentId = talent => currentClass().nodes.find(node => node.t === talent).
 // Each case is a random hit, with the damage the game's own code gave for it.
 function testDamageFormula(cases, check) {
   for (const test of cases) {
+    if (test.tick || test.grenade) {
+      testTickOrBlast(test, check);
+      continue;
+    }
     const weapon = baseWeapons[test.weapon];
     const profile = weapon.acts[test.action].p.find(option => option.l === "shot" || option.l === "hit");
     const enemy = enemiesById[test.enemy];
@@ -55,6 +62,66 @@ function testDamageFormula(cases, check) {
   }
 }
 
+// Damage measured in the Psykhanium: a Veteran with no talents, shooting a Plague Ogryn in the gut from 3 metres.
+function testRealMeltagunShots(check) {
+  useBuild("veteran", { sec: { ...emptyWeapon(), id: "meltagun_p1_m1" } });
+  const weapon = baseWeapons.meltagun_p1_m1;
+  const ogryn = enemiesById.chaos_plague_ogryn;
+  const { profile } = attacksOf(weapon).find(attack => attack.kind === "beam").swings[0];
+  const GUT = 0.5;
+
+  for (const [crit, measured] of [
+    [false, 62.031],
+    [true, 69.475],
+  ]) {
+    const hit = { versusEnemy: true, enemyId: ogryn.id, tags: ogryn.tg, ranged: true, crit, hitzone: GUT };
+    const damage = hitDamage(profile, 1, ARMOUR_IDS.indexOf(ogryn.a), totalStats("ranged", false), hit);
+    check(Math.abs(damage - measured) < 0.1, `Meltagun ${crit ? "crit" : "hit"} gave ${damage}, measured ${measured}`);
+  }
+}
+
+// Twelve charged zaps at a Plague Ogryn, by a Psyker with no talents. Charge Rate was the staff's dump stat.
+function testRealLightningZaps(check) {
+  useBuild("psyker", { r: { ...emptyWeapon(), id: "forcestaff_p3_m1", d: "loc_stats_display_charge_speed" } });
+  const attacks = attacksOf(equipped("r")).filter(attack => attack.kind === "lightning");
+  const [zap, jump, spark] = attacks.map(attack => attack.swings[0]);
+  const against = (enemyId, { profile, target = 1, roll = 1 }, crit) => {
+    const enemy = enemiesById[enemyId];
+    const hit = { versusEnemy: true, enemyId, tags: enemy.tg, ranged: true, crit, hitzone: 0.5 };
+    return roll * hitDamage(profile, target, ARMOUR_IDS.indexOf(enemy.a), totalStats("ranged", false), hit);
+  };
+  const checkRange = (name, damage, lowest, highest) =>
+    check(damage > lowest && damage < highest, `${name} gave ${damage}, measured ${lowest} to ${highest}`);
+
+  checkRange("Lightning burst", against("chaos_plague_ogryn", zap, false), 612, 720);
+  checkRange("Lightning crit", against("chaos_plague_ogryn", zap, true), 962, 1074);
+  checkRange("Lightning jump", against("chaos_beast_of_nurgle", jump, false), 92, 165);
+  checkRange("Seconds per zap", zap.time, 1.6, 1.8);
+  checkRange("Seconds per zap, charging twice as fast", secondsPerSwing(zap, { charge_up_time: 0.5 }), 1.05, 1.15);
+  check(zap.sparks.hits === 3, `A zap has ${zap.sparks.hits} sparks, measured 3`);
+  check(Math.abs(against("chaos_plague_ogryn", spark, false) - 8) < 0.1, "A spark should do 8");
+}
+
+// Bleed, burn and grenade blasts, on a Gunner's body.
+function testTickOrBlast(test, check) {
+  const enemy = enemiesById.renegade_gunner;
+  const stats = { ...test.sb, onEnemy: test.tsb };
+  const armour = test.arm - 1;
+  const damage = test.tick
+    ? tickDamage(
+        GAME.ticks.find(tick => tick.id === test.tick),
+        test.stacks,
+        armour,
+        stats,
+      )
+    : grenadeDamage({}, GAME.grenades[test.grenade].p[test.part], enemy, armour, stats);
+  const error = Math.abs(damage - test.v) / Math.max(1, Math.abs(test.v));
+  check(
+    error < 0.002,
+    `Damage: ${test.tick || test.grenade} ${test.stacks || ""} gave ${damage}, the game says ${test.v}`,
+  );
+}
+
 function testEveryWeapon(check) {
   for (const weapon of GAME.weapons) {
     const label = `${weapon.id}:`;
@@ -75,11 +142,14 @@ function testEveryWeapon(check) {
       check(best(equipped(hand)) <= bestBefore * 1.0001, `${label} dumping ${stat.n} raised its damage`);
     }
 
-    // With nothing else on the build, both columns of the weapon card should match.
+    // With nothing else on the build, both columns of the weapon card should match, once the class's free bonuses are off.
+    const { built } = currentClass();
+    currentClass().built = [];
     useBuild(classId, { [hand]: { ...emptyWeapon(), id: weapon.id } });
     for (const [name, onCard, withBuild] of cardDamageRows(hand)) {
       check(withBuild.replace(/<[^>]*>/g, "") === onCard, `${label} ${name} changes with an empty build`);
     }
+    currentClass().built = built;
   }
 }
 
@@ -230,4 +300,41 @@ function testVeryTankyBuild(check) {
   }
   base.hp = normalHealth;
   view.attacker = "Crusher";
+}
+
+// Rotten Armour, Blight Marks and the live event, worked out by hand.
+function testMissionModifiers(check, isClose) {
+  const expect = (name, actual, expected) =>
+    check(isClose(actual, expected), `${name}: got ${actual}, expected ${expected}`);
+  const before = { ...view, marks: { ...view.marks } };
+  const mauler = enemiesById.renegade_executor;
+  const ogryn = enemiesById.chaos_plague_ogryn;
+  const linked = () => multiplier(statsAgainstEnemy("melee", false).onEnemy, "damage_taken_multiplier");
+
+  useBuild("veteran", { diff: "h40" });
+  check(canBeRotten(mauler) && !canBeRotten(ogryn), "Rotten Armour is on the wrong enemies");
+  // 10% of its health at x0.25, 15% at x0.5, 25% at x0.75, 25% at x1 and 25% at x1.25.
+  expect("Rotten Armour toughness", rottenToughness(), 0.4 + 0.3 + 1 / 3 + 0.25 + 0.2);
+  // 1000 health at 100 a hit: 4 hits down to 90%, 3 to 75%, 4 to 45%, 2 to 25% and 2 to finish it.
+  expect("Hits on Rotten Armour", hitsToKill(100, 1000, true), 15);
+
+  view.enemy = ogryn.id;
+  view.marks = { link: true };
+  expect("Sacrificer mark", linked(), 0.5);
+  build.diff = "h10";
+  expect("No Blight Marks below Havoc 16", linked(), 1);
+
+  if (GAME.event) {
+    build.diff = "d4";
+    view.event = true;
+    view.shrineBoss = true;
+    view.shrines = 3;
+    expect("Three shrines", multiplier(totalStats("melee", false), "attack_speed"), 1.18);
+    // Of a hit worth 12% of its health, 5% counts in full, 5% at 0.8 and 2% at 0.6.
+    expect("Shrine boss shrugging off a big hit", softenBigHit(120, 1000, GAME.event.brackets), 102);
+    expect("Shrine boss health", healthNow(ogryn), enemyHealth(ogryn) * 1.5);
+    for (const mark of GAME.event.marks) view.marks[mark.id] = true;
+    check(!/NaN|undefined/.test(damageDealtPage()), "The event breaks Damage I deal");
+  }
+  Object.assign(view, before);
 }

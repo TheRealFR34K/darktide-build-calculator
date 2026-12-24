@@ -16,6 +16,7 @@ from pathlib import Path
 import released
 import sandbox
 
+HERE = Path(__file__).parent
 CLASSES = ["veteran", "zealot", "psyker", "ogryn", "adamant", "broker", "cryptic", "dauntless"]
 ROLL = 0.8  # a maxed weapon has its stats at 80%
 
@@ -43,6 +44,24 @@ TEAM_DEBUFFS = [
     ("cryptic", "cryptic_overload_keystone_bigger_explosion", "cryptic_overload_keystone_increase_damage_taken_debuff"),
 ]
 
+# The grenade or projectile behind each blitz that deals damage by itself.
+GRENADES = {
+    "veteran_frag_grenade": "frag_grenade",
+    "veteran_krak_grenade": "krak_grenade",
+    "zealot_flame_grenade": "fire_grenade",
+    "zealot_throwing_knives": "zealot_throwing_knives",
+    "psyker_grenade_throwing_knives": "psyker_throwing_knives",
+    "ogryn_grenade_box": "ogryn_grenade_box",
+    "ogryn_box_explodes": "ogryn_grenade_box_cluster",
+    "ogryn_grenade_frag": "ogryn_grenade_frag",
+    "ogryn_grenade_friend_rock": "ogryn_grenade_friend_rock",
+    "adamant_grenade": "adamant_grenade",
+    "adamant_grenade_improved": "adamant_grenade",
+    "broker_blitz_missile_launcher": "broker_missile",
+    "broker_blitz_tox_grenade": "tox_grenade",
+}
+WORTH_SHOWING = 10  # a grenade bumping into someone does 2 damage, which only adds clutter
+
 # What the random test hits pass to the game's damage function, by its parameter names.
 DAMAGE_ARGUMENTS = {
     "breed_or_nil": "BRD", "hit_zone_name": "ZONE", "damage_profile": "p", "target_settings": "ts",
@@ -52,7 +71,7 @@ DAMAGE_ARGUMENTS = {
     "is_backstab": "ST_.side=='back'", "is_flanking": "ST_.side=='flank'", "target_stagger_count": "0",
     "stagger_count": "0", "num_triggered_staggers": "ST_.stag>0 and 1 or 0",
     "is_attacked_unit_suppressed": "ST_.supp", "auto_completed_action": "false",
-    "stagger_impact": "ST_.stag", "distance": "dr==1 and 60 or 0",
+    "damage_type": "DT_", "stagger_impact": "ST_.stag", "distance": "dr==1 and 60 or 0",
 }  # fmt: skip
 
 
@@ -83,6 +102,8 @@ class Game:
         self.globals.PYLOC = lambda key: (self.text(str(key)) or "").encode("utf-8").decode("latin-1") or None
         sandbox.run(self.lua, "read-game.lua")
         sandbox.run(self.lua, "weapon-card.lua")
+        sandbox.run(self.lua, "ticks-and-grenades.lua")
+        sandbox.run(self.lua, "mission-modifiers.lua")
 
     def text(self, key):
         return self.texts.get(text_id(key))
@@ -136,31 +157,42 @@ def read_weapons(game, weapons):
 
 
 def read_blessings_and_perks(game, traits, weapons):
-    families = {weapon["fam"] for weapon in weapons}
-    live_switches = {switch for weapon in weapons for switch in released.release_switches(weapon["flags"])}
-    live_switches |= {"FEATURE_" + family for family in families}
-    blessings, perks = {}, []
+    """The item list has leftovers nobody can get, so which weapon gets which blessing comes from blessing-lists.json.
+    That file is the list Hadron shows, saved from the running game."""
+    families = sorted({weapon["fam"] for weapon in weapons})
+    lists = json.loads((HERE / "blessing-lists.json").read_text(encoding="utf-8"))
+    blessings = {family: [] for family in families}
 
+    for family in families:
+        for path in lists.get(family) or blessings_by_item_tag(traits, family):
+            item = traits[path]
+            blessing = game.ask("trait", item["trait"], item["description"] or "")
+            if blessing is None:
+                continue
+            blessing["n"] = game.text(item["display_name"] or "") or path.split("/")[-1].replace("_", " ")
+            blessing["id"] = item["trait"]
+            blessings[family].append(blessing)
+
+    live_switches = {switch for weapon in weapons for switch in released.release_switches(weapon["flags"])}
+    perks = []
     for path, item in traits.items():
         flags = item.get("feature_flags")
-        if not flags or not released.release_switches(flags) <= live_switches:
+        if item["item_type"] != "PERK" or not flags or not released.release_switches(flags) <= live_switches:
             continue
-        is_blessing = item["item_type"] == "TRAIT" and "/bespoke_" in path
-        if is_blessing:
-            for family in item.get("weapon_type_restriction") or []:
-                family = "ogryn_rippergun_p1" if family == "rippergun_p1" else family
-                blessing = game.ask("trait", item["trait"], item["description"] or "")
-                if blessing is None:
-                    continue
-                blessing["n"] = game.text(item["display_name"] or "") or path.split("/")[-1].replace("_", " ")
-                blessing["id"] = item["trait"]
-                if family in families:
-                    blessings.setdefault(family, []).append(blessing)
-        elif item["item_type"] == "PERK":
-            perk = game.ask("trait", item["trait"], item["description"] or "")
-            if perk is not None:
-                perks.append({**perk, "id": item["trait"], "g": path.split("/")[3]})
+        perk = game.ask("trait", item["trait"], item["description"] or "")
+        if perk is not None:
+            perks.append({**perk, "id": item["trait"], "g": path.split("/")[3]})
     return blessings, perks
+
+
+def blessings_by_item_tag(traits, family):
+    """A guess for new weapons that aren't in blessing-lists.json yet."""
+    print(f"{family} isn't in blessing-lists.json, so its blessings are a guess")
+    return [
+        path
+        for path, item in traits.items()
+        if item["item_type"] == "TRAIT" and family in (item.get("weapon_type_restriction") or [])
+    ]
 
 
 def read_classes(game):
@@ -168,6 +200,7 @@ def read_classes(game):
     for name in CLASSES:
         classes[name] = game.ask("talents", name)
         classes[name]["base"] = game.ask("arch", name)
+        classes[name]["built"] = game.ask("built_in", name) or []
         classes[name]["stim"] = game.ask("talents", name, True) or None
         classes[name]["abil"] = game.ask("abil", name) or []
     return classes
@@ -270,6 +303,61 @@ def read_blitz(game):
     return blitz
 
 
+def read_grenades(game):
+    grenades = {}
+    for talent, name in GRENADES.items():
+        found = game.ask("grenade", name)
+        parts = [part for part in found["p"] if part["t"][0]["d"] >= WORTH_SHOWING]
+        if name == "ogryn_grenade_box_cluster":
+            bomblets = game.ask("grenade", "ogryn_grenade_box_cluster_grenade")["p"]
+            parts += [{**part, "l": "each bomblet, " + part["l"]} for part in bomblets if "blast" in part["l"]]
+        grenades[talent] = {"p": parts, "boss": found.get("boss")}
+    grenades["zealot_flame_grenade"]["pool"] = game.ask("fire_pool")
+    return grenades
+
+
+def tick_cases(game, grenades):
+    """The game's own answers for bleed, burn and blasts. Uses the setup from damage_cases()."""
+    blasts = {
+        talent + str(index): game.lua.table(index, part["n"], part["pw"])
+        for talent, grenade in grenades.items()
+        for index, part in enumerate(grenade["p"])
+        if "blast" in part["l"]
+    }
+    cases = []
+    for case in game.ask("tick_cases", game.lua.table_from(blasts)):
+        for key in ("sb", "tsb"):
+            case[key] = case[key] if isinstance(case[key], dict) else {}
+        if "grenade" in case:
+            case["grenade"] = case["grenade"][: -len(str(case["part"]))]
+        cases.append(case)
+    return cases
+
+
+def read_marks(game, marks):
+    return [{**{k: v for k, v in mark.items() if k != "key"}, "n": game.text(mark["key"])} for mark in marks]
+
+
+def read_event(game, event_id):
+    """The live event, or None when there isn't one. Change it in in-play.json."""
+    if event_id is None:
+        return None
+    if event_id != "saints_grudge":
+        sys.exit(f"I don't know the event {event_id}. Set live_event to null in in-play.json to leave it out.")
+    event = game.ask("event_saints_grudge")
+    folder = Path(game.source) / "scripts/managers/mutator/mutators/mutator_gameplay"
+    code = (folder / "mutator_gameplay_live_event_saints_grudge.lua").read_text(encoding="utf-8-sig")
+    return {
+        "n": game.text("loc_saints_grudge_name"),
+        "marks": read_marks(game, event["marks"]),
+        "brackets": [[bracket["threshold"], bracket["multiplier"]] for bracket in event["brackets"]],
+        "bosses": re.findall(r'"(\w+)"', re.search(r"local BOSS_POOL = \{(.*?)\}", code, re.S)[1]),
+        "bossHealth": float(re.search(r"OPTIONAL_HEALTH_MODIFIER = ([\d.]+)", code)[1]),
+        "shrine": game.ask("buff_effects", "live_event_saints_grudge_shrine_buff"),
+        "circle": game.ask("buff_effects", "live_event_saints_grudge_in_area_buff"),
+    }
+
+
 def game_version(source):
     log = subprocess.run(["git", "-C", source, "log", "-1", "--format=%s"], capture_output=True, text=True).stdout
     return (re.findall(r"\d+\.\d+\.\d+", log) or [""])[0]
@@ -314,14 +402,16 @@ def main(data, source):
     fix_sister_talents(classes["dauntless"], timers)
 
     all_enemies = game.ask("breeds")
+    in_play = released.read_json(HERE / "in-play.json")
     known = released.known_enemies(data)
+    shown = known - set(in_play["hidden_enemies"])
     unknown = {enemy["id"] for enemy in all_enemies} - known
 
     result = {
         "weapons": read_weapons(game, weapons),
         "fams": blessings,
         "classes": classes,
-        "breeds": [enemy for enemy in all_enemies if enemy["id"] in known],
+        "breeds": [enemy for enemy in all_enemies if enemy["id"] in shown],
         "perks": perks,
         "timers": timers,
         "psyblitz": {
@@ -329,14 +419,27 @@ def main(data, source):
             for name in ("psyker_smite", "psyker_throwing_knives", "psyker_chain_lightning")
         },
         "blitz": read_blitz(game),
-        "threats": [attack for attack in game.ask("threats") if attack["b"] not in unknown],
+        "threats": [
+            attack
+            for attack in game.ask("threats")
+            if attack["b"] not in unknown and attack["b"] not in in_play["hidden_enemies"]
+        ],
         "havoc": game.ask("havoc"),
         "debuffs": read_team_debuffs(game, classes),
+        "ticks": game.ask("ticks"),
+        "grenades": read_grenades(game),
+        "bosses": game.ask("bosses"),
+        "maelstrom": game.ask("maelstrom"),
+        "rotten": game.ask("rotten_armour"),
+        "marks": read_marks(game, game.ask("blight_marks")),
+        "event": read_event(game, in_play["live_event"]),
         "ver": game_version(source),
     }
     hidden = [["weapon", w["id"], f"{w['pattern']} {w['mark']} {w['family']}"] for w in unconfirmed]
     hidden += [["enemy", e["id"], e["n"]] for e in all_enemies if e["id"] in unknown and e.get("n")]
     cases = damage_cases(game, {weapon["tmpl"] for weapon in weapons})
+    result["ticks"] = sorted(result["ticks"], key=lambda tick: tick["n"])
+    ticking = tick_cases(game, result["grenades"])
 
     errors = game.errors()
     for name, error in list(errors.items())[:25]:
@@ -349,7 +452,7 @@ def main(data, source):
         "enemies",
         len(result["breeds"]),
         "test hits",
-        len(cases),
+        len(cases) + len(ticking),
     )
     if errors:
         sys.exit(f"{len(errors)} errors")
@@ -359,7 +462,7 @@ def main(data, source):
 
     save("game.json", json.dumps(result, ensure_ascii=False))
     save("hidden.json", json.dumps(hidden, ensure_ascii=False))
-    save("damage-cases.json", "[\n" + ",\n".join(map(json.dumps, cases)) + "\n]\n")
+    save("damage-cases.json", "[\n" + ",\n".join(map(json.dumps, cases + ticking)) + "\n]\n")
 
 
 if __name__ == "__main__":

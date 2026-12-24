@@ -5,6 +5,8 @@ function buffSources() {
   const sources = [];
   const add = (id, name, text, buffs, slot) => sources.push({ src: id, n: name, ds: text, b: asList(buffs), w: slot });
 
+  for (const talent of builtInTalents()) add("t:" + talent.t, talent.n, talent.ds, talent.b);
+
   const { nodes, stim } = currentClass();
   for (const node of nodes) {
     if (node.t && build.tal.includes(node.id)) add("t:" + node.t, node.n, node.ds, node.b);
@@ -93,6 +95,8 @@ function totalStats(slot, useSwitches) {
   }
 
   addHavocPenalties(stats);
+  addMaelstromBonuses(stats);
+  addEventBonuses(stats);
   stats.onEnemy = onEnemy;
   return stats;
 }
@@ -104,6 +108,19 @@ function addHavocPenalties(stats) {
   stats.max_health_modifier = (stats.max_health_modifier ?? 1) + (havoc.pl_max_health_modifier || 0);
   stats.toughness_regen_rate_modifier =
     (stats.toughness_regen_rate_modifier ?? 1) + (havoc.pl_toughness_regen_rate_modifier || 0);
+}
+
+// Some Maelstrom missions help you out. Which ones are on is picked next to the difficulty.
+function addMaelstromBonuses(stats) {
+  if (!onMaelstrom()) return;
+  if (view.maelstromCooldown) {
+    const stat = "combat_ability_resource_cost_per_use_modifier";
+    stats[stat] = (stats[stat] ?? 1) + GAME.maelstrom.cooldown[stat];
+  }
+  if (view.maelstromGrenades) {
+    const stat = "extra_max_amount_of_grenades";
+    stats[stat] = (stats[stat] ?? 0) + GAME.maelstrom.grenades[stat];
+  }
 }
 
 // Most stats are multipliers that start at 1.
