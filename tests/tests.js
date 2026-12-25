@@ -16,8 +16,17 @@ function runTests(damageCases, { skipKnownNumbers = false } = {}) {
   testEveryCombo(check);
   if (!skipKnownNumbers) testPeaks(check);
   if (!skipKnownNumbers) testThunderHammers(check);
+  testUptime(check);
   testTreeLayout(check);
+  testAbility(check);
+  testNoDoubles(check);
+  if (!skipKnownNumbers) testTalentTexts(check);
+  testLoadout(check);
+  testBreakdown(check);
+  if (!skipKnownNumbers) testBackstab(check);
+  if (!skipKnownNumbers) testTalentLimits(check);
   testLeadIns(check);
+  testAuras(check);
   testAlternateModes(check, isClose);
   if (!skipKnownNumbers) testSpecialEffects(check);
   if (!skipKnownNumbers) testComboTiming(check, isClose);
@@ -356,16 +365,158 @@ function testTalentRules(check) {
   }
 }
 
-// No two boxes in a talent tree may touch.
+// A backstab blessing only counts from behind, and the page says so when you're in front.
+function testBackstab(check) {
+  const blessing = "weapon_trait_bespoke_combatknife_p1_rending_on_backstab";
+  const before = { enemy: view.enemy, side: view.side, aim: view.aim };
+  useBuild("zealot", { diff: "h20", m: { id: "combatknife_p1_m1", b: [blessing, ""], p: ["", ""] } });
+  Object.assign(view, { enemy: "chaos_ogryn_executor", aim: "body", side: "front" });
+  const warns = () => damageDealtPage().includes("bonuses for hitting from behind");
+  const heavy = side => {
+    const weapon = equipped("m");
+    const attack = attacksOf(weapon).find(option => option.isSingle && option.label === "Left heavy");
+    const hit = { versusEnemy: true, tags: ["ogryn", "elite"], side };
+    return hitDamage(attack.swings[0].profile, 1, CARAPACE, totalStats("melee", true), hit);
+  };
+  check(warns(), "Backstab: no warning in front");
+  check(heavy("back") > 2 * heavy(null), `Backstab: the rending blessing does too little, ${heavy(null)} to ${heavy("back")}`);
+  view.side = "back";
+  check(!warns(), "Backstab: still warns behind");
+  Object.assign(view, before);
+}
+
+// Talents that slide or share a buff with their keystone, against what their text in the game says.
+function testTalentLimits(check) {
+  const most = (classId, talents, stat) => {
+    const { nodes } = GAME.classes[classId];
+    useBuild(classId, { tal: nodes.filter(node => talents.includes(node.n)).map(node => node.id) });
+    for (const source of buffSources()) {
+      for (const buff of source.b) if (!isAlwaysOn(buff)) build.on[switchKey(source, buff)] = buff.m || 1;
+    }
+    const { onEnemy, ...stats } = totalStats(null, true);
+    return onEnemy[stat] ?? stats[stat];
+  };
+  const limits = [
+    ["dauntless", ["Resolute"], "damage", 1.15],
+    ["dauntless", ["Resolute"], "damage_taken_multiplier", 0.85],
+    ["dauntless", ["Shield of Faith"], "damage_taken_multiplier", 0.8],
+    ["dauntless", ["Blessed Swiftness"], "attack_speed", 1.125],
+    ["dauntless", ["Sanctified Protection"], "toughness_damage_taken_multiplier", 0.85],
+    ["dauntless", ["God Emperor's Beacon"], "damage_taken_multiplier", 0.75],
+    ["dauntless", ["Inspiring Aura"], "corruption_taken_multiplier", 0.8],
+    ["zealot", ["Holy Cause"], "toughness_damage_taken_multiplier", 0.6],
+    ["zealot", ["Blazing Piety"], "critical_strike_chance", 0.15],
+    ["broker", ["Unload"], "ranged_damage", 1.22],
+    ["broker", ["Channelled Devastation"], "melee_damage", 1.15],
+    ["broker", ["Hive City Brawler"], "melee_damage", 1.2],
+    ["broker", ["Toxin Mania"], "damage", 1.15],
+    ["broker", ["Adrenaline Frenzy", "Stoked Rage", "Adrenaline Unbound"], "melee_damage", 1.25],
+    ["broker", ["Chemical Dependency", "Chem Enhanced", "Chem Fortified"], "combat_ability_resource_regen_modifier", 1.3],
+    ["broker", ["Chemical Dependency", "Chem Enhanced", "Maxed Out Chems"], "critical_strike_chance", 0.2],
+    ["cryptic", ["Chordclaw Strike"], "melee_rending_multiplier", 1.5],
+    ["cryptic", ["Retribution Conduit"], "damage_vs_electrocuted", 1.25],
+    ["cryptic", ["Residual Current Buffer"], "toughness_damage_taken_multiplier", 0.825],
+    ["psyker", ["Disrupt Destiny"], "damage", 1.15],
+    ["psyker", ["Disrupt Destiny", "Perfectionism", "Lingering Influence"], "damage", 1.25],
+    ["psyker", ["Empowered Psionics"], "chain_lightning_damage", 3],
+    ["ogryn", ["Feel No Pain", "Toughest!"], "toughness_replenish_modifier", 1.55],
+    ["ogryn", ["Heavy Hitter", "Unstoppable", "Just Getting Started!"], "melee_damage", 1.24],
+    ["veteran", ["Focus Target!", "Focused Fire"], "damage_taken_multiplier", 1.05 ** 6],
+  ];
+  for (const [classId, talents, stat, expected] of limits) {
+    // Take off what the class has without these talents.
+    const without = most(classId, [], stat);
+    const multiplies = stat.endsWith("_taken_multiplier");
+    const start = /chance/.test(stat) ? 0 : 1;
+    const value = multiplies ? most(classId, talents, stat) / (without ?? 1) : most(classId, talents, stat) - (without ?? start) + start;
+    check(Math.abs(value - expected) < 1e-6, `Talent limit: ${talents.join(" + ")} ${stat} is ${value}, not ${expected}`);
+  }
+
+  // No two talents may hand out the same buff, and nothing may always give +100% damage.
+  for (const classId of CLASS_IDS) {
+    const givenBy = {};
+    for (const talent of GAME.classes[classId].nodes.filter(node => node.t && node.ty !== "start")) {
+      for (const buff of talent.b) {
+        const key = buff.b + "|" + buff.s + "|" + buff.k;
+        check(!buff.b || !givenBy[key] || givenBy[key] === talent.t, `Same buff twice: ${talent.n} and ${givenBy[key]}, ${key}`);
+        givenBy[key] = talent.t;
+        const huge = isAlwaysOn(buff) && /^((melee|ranged)_)?damage(_vs|$)/.test(buff.s) && buff.v >= 1;
+        check(!huge, `${talent.n} always gives +${buff.v * 100}% ${buff.s}`);
+      }
+    }
+  }
+}
+
+// The full breakdown has to add up to the same totals the rest of the calculator uses.
+function testBreakdown(check) {
+  const crit = bonusAmount({ stat: "ranged_critical_strike_chance", isFlat: true }, 3.3);
+  check(crit === "+100%", `Breakdown: crit chance past 100% shows as ${crit}`);
+  const rending = bonusAmount({ stat: "rending_multiplier", isFlat: false }, 2.6);
+  check(rending === "+100%", `Breakdown: rending past 100% shows as ${rending}`);
+  useBuild("veteran");
+  check(critChance({ critical_strike_chance: 3.3 }, baseWeapons.combataxe_p2_m1) === 1, "Crit chance goes past 100%");
+  for (const classId of CLASS_IDS) {
+    const tal = GAME.classes[classId].nodes.filter(node => node.t).map(node => node.id);
+    for (const difficulty of [DIFFICULTIES[0], DIFFICULTIES.at(-1)]) {
+      useBuild(classId, { tal, diff: difficulty.id });
+      for (const source of buffSources()) {
+        for (const buff of source.b) if (!isAlwaysOn(buff)) build.on[switchKey(source, buff)] = buff.m || 1;
+      }
+      for (const [useSwitches, column] of [[false, "always"], [true, "switched"]]) {
+        const { onEnemy, ...stats } = totalStats(null, useSwitches);
+        for (const entry of bonusBreakdown()) {
+          const real = (entry.onEnemy ? onEnemy : stats)[entry.stat];
+          const shown = entry[column];
+          const same = shown == null ? real == null || Math.abs(real - (entry.isFlat ? 0 : 1)) < 1e-9 : Math.abs(real - shown) < 1e-6;
+          check(same, `Breakdown: ${classId} ${difficulty.n} ${entry.stat} ${column} is ${shown}, not ${real}`);
+        }
+        const listed = new Set(bonusBreakdown().map(entry => entry.stat));
+        const missing = Object.entries(stats).filter(([stat, value]) => !listed.has(stat) && value !== 1 && value !== 0);
+        check(!missing.length, `Breakdown: ${classId} leaves out ${missing.map(([stat]) => stat)}`);
+      }
+    }
+  }
+}
+
+// The box above the tree shows what you have now: the starting blitz, ability and aura until you pick your own.
+function testLoadout(check) {
+  for (const classId of CLASS_IDS) {
+    const { nodes, built } = GAME.classes[classId];
+    useBuild(classId);
+    for (const { name, talents } of currentLoadout()) {
+      const isEmpty = name === "Keystone" || name === "Acts of Faith";
+      check(isEmpty ? !talents.length : talents.length === 1, `Loadout: ${classId} starts with ${talents.length} for ${name}`);
+    }
+    for (const [name, type] of LOADOUT_SLOTS) {
+      for (const node of nodes.filter(option => option.ty === type)) {
+        build.tal = [node.id];
+        const shown = currentLoadout().find(slot => slot.name === name).talents;
+        check(shown.length === 1 && shown[0] === node, `Loadout: ${classId} ${node.n} doesn't show as the ${name}`);
+      }
+    }
+    for (const type of new Set(nodes.map(node => node.ty).filter(type => /_modifier$/.test(type)))) {
+      const upgrade = nodes.find(node => node.ty === type);
+      build.tal = [upgrade.id];
+      check(currentLoadout().some(slot => slot.upgrades.includes(upgrade)), `Loadout: ${classId} ${upgrade.n} is missing`);
+    }
+    check(built.every(talent => !talent.until_you_take || LOADOUT_SLOTS.some(([, type]) => type === talent.until_you_take)),
+      `Loadout: ${classId} starts with something that has no slot`);
+    const box = loadoutBox();
+    const missing = built.filter(talent => !talent.until_you_take && !box.includes(gameText(talent.n)));
+    check(!missing.length, `Loadout: ${classId} doesn't show ${missing.map(talent => talent.n)}`);
+  }
+}
+
+// Boxes in a talent tree need a clear gap between them, or they look like they merge.
 function testTreeLayout(check) {
   for (const [classId, tree] of Object.entries(GAME.classes)) {
     for (const [name, part, scale] of [["talents", tree, 0.82], ["stimm lab", tree.stim, 1.15]]) {
       if (!part) continue;
       const places = part.nodes.map(treeLayout(part, scale).position);
       const touching = places.filter((a, index) =>
-        places.slice(index + 1).some(b => Math.abs(a.x - b.x) < 90 && Math.abs(a.y - b.y) < 48),
+        places.slice(index + 1).some(b => Math.abs(a.x - b.x) < 104 && Math.abs(a.y - b.y) < 62),
       );
-      check(!touching.length, `Tree page: ${classId} ${name} has ${touching.length} boxes touching`);
+      check(!touching.length, `Tree page: ${classId} ${name} has ${touching.length} boxes too close`);
     }
   }
 }
@@ -409,6 +560,73 @@ function testPeaks(check) {
   const axe = weaponRatings("melee").combataxe_p2_m1;
   const blessings = axe.peaks.Infested.blessings.map(blessing => blessing.name);
   check(blessings.includes("Brutal Momentum"), `Scores: a Tactical Axe for hordes picked ${blessings}`);
+}
+
+// Bonuses only count for as much of the time as they'd really be running.
+function testUptime(check) {
+  useBuild("veteran", { diff: DIFFICULTIES.at(-1).id });
+  const [horde, , flak] = rivals();
+  const boss = rivals().at(-1);
+  for (const weapon of Object.values(baseWeapons)) {
+    const attack = attacksOf(weapon)[0];
+    if (!attack) continue;
+    for (const rival of [horde, flak, boss]) {
+      const fight = fightOf(weapon, attack, rival);
+      for (const upgrade of [...blessingsFor(weapon), ...perksFor(weapon.slot)].map(upgradeOf)) {
+        const shares = [
+          ...upgrade.buffs.map(buff => upgradeShare(upgrade, buff, fight)),
+          brittlenessShare(upgrade, fight),
+          sureCrits(upgrade, fight),
+        ];
+        const isSane = shares.every(share => share >= 0 && share <= 1);
+        check(isSane, `Uptime: ${upgrade.name} on ${weapon.id} runs ${shares} of the time`);
+      }
+    }
+  }
+
+  const find = name => {
+    const weapon = Object.values(baseWeapons).find(w => blessingsFor(w).some(blessing => blessing.n === name));
+    const upgrade = upgradeOf(blessingsFor(weapon).find(blessing => blessing.n === name));
+    const attack = attacksOf(weapon).find(({ label }) => label === "Heavy combo") || attacksOf(weapon)[0];
+    return rival => upgradeShare(upgrade, upgrade.buffs[0], fightOf(weapon, attack, rival));
+  };
+  check(find("Rampage")(flak) < 0.5, "Uptime: Rampage needs three enemies, but it's on against one");
+  check(find("Slaughterer")(horde) > find("Slaughterer")(boss), "Uptime: Slaughterer kills more bosses than hordes");
+  check(find("Precognition")(flak) < 0.5, "Uptime: Precognition is on more than you dodge");
+  check(find("Brutal Momentum")(flak) === 1, "Uptime: Brutal Momentum is always on");
+
+  // Parrying everything only helps weapons that can parry, and it's off unless you ask for it.
+  check(!view.perfectParries, "Parries: counted as perfect without asking");
+  const canParry = id => !!openWithRiposte(baseWeapons[id], { label: "", input: "light_attack" });
+  const usual = weaponRatings("melee");
+  view.perfectParries = true;
+  const perfect = weaponRatings("melee");
+  view.perfectParries = false;
+  for (const id of Object.keys(usual)) {
+    const isBetter = perfect[id].raw.Flak > usual[id].raw.Flak * 1.001;
+    check(isBetter === canParry(id), `Parries: ${id} ${isBetter ? "gains" : "doesn't gain"} from perfect parries`);
+  }
+}
+
+// You're always inside your own aura. The Sister's gives a wound, and one of her talents turns wounds into resistance.
+function testAuras(check) {
+  const nodeId = (classId, talent) => GAME.classes[classId].nodes.find(node => node.t === talent).id;
+  const wounds = (classId, diff, changes = {}) => {
+    useBuild(classId, { diff, ...changes });
+    return maxWounds(totalStats(null, false));
+  };
+  const havoc = DIFFICULTIES.at(-1).id;
+  check(wounds("zealot", havoc) === 2, "Wounds: a Zealot has 2 on Havoc 40");
+  check(wounds("ogryn", havoc) === 3, "Wounds: an Ogryn has 3 on Havoc 40");
+  check(wounds("dauntless", havoc) === 3, "Wounds: a Sister has 3 on Havoc 40 with her aura");
+  check(wounds("dauntless", "d0") === 4, "Wounds: a Sister has 4 on Uprising with her aura");
+  const tal = [nodeId("dauntless", "dauntless_passive_wound_bonus")];
+  check(wounds("dauntless", havoc, { tal }) === 4, "Wounds: Blessed Constitution makes it 4");
+  const taken = multiplier(totalStats(null, false), "damage_taken_multiplier");
+  check(Math.abs(taken - 0.9) < 1e-9, `Blessed Constitution at 4 wounds: ${taken} damage taken, not 0.9`);
+  useBuild("cryptic", { tal: [nodeId("cryptic", "cryptic_ammo_aura")] });
+  const ammo = multiplier(totalStats("ranged", false), "ammo_reserve_capacity");
+  check(Math.abs(ammo - 1.15) < 1e-9, `Ammunition Deposit: ${ammo} ammo reserve, not 1.15`);
 }
 
 // The Mk X Relic Blade opens with two overhead chops, then sweeps. Openings have to start with the chops.
@@ -513,7 +731,8 @@ function testAlternateModes(check, isClose) {
   has("combataxe_p2_m1", "Special attacks");
   has("combataxe_p3_m2", "Heavy combo, powering up every swing");
   has("ogryn_club_p1_m2", "Heavy combo, powered first hit");
-  has("ogryn_club_p2_m1", "Push attacks");
+  check(labelsOf("ogryn_club_p2_m1").some(label => label.startsWith("Push attack, then")), "Modes: no push attack opener");
+  check(!labelsOf("ogryn_club_p2_m1").includes("Push attacks"), "Modes: pushing over and over has no stamina cost");
   has("lasgun_p2_m1", "Stab heavy");
 
   // Adding modes never lowers a score.
@@ -671,4 +890,95 @@ function testMissionModifiers(check, isClose) {
     check(!/NaN|undefined/.test(damageDealtPage()), "The event breaks Damage I deal");
   }
   Object.assign(view, before);
+}
+
+// Weak spot bonuses only count on weak spots, stealth only on the first hit, and everything runs out.
+function testAbility(check) {
+  const before = { build, active: view.abilityActive };
+  const hitWith = (stats, weakspot, crit = false) => {
+    const attack = attacksOf(equipped("r")).find(a => a.isSingle && a.ranged);
+    const { profile } = attack.swings[0];
+    return hitDamage(profile, 1, 2, stats, { ranged: true, versusEnemy: true, tags: [], weakspot, weakspotType: "headshot", crit });
+  };
+  const use = (cls, melee, ranged, ...talents) => {
+    build = emptyBuild(cls);
+    build.m.id = melee;
+    build.r.id = ranged;
+    build.tal = GAME.classes[cls].nodes.filter(node => talents.includes(node.t)).map(node => node.id);
+  };
+
+  use("veteran", "combatsword_p1_m1", "lasgun_p1_m1", "veteran_invisibility_on_combat_ability");
+  const early = totalStats("ranged", true, { first: true, time: 0 });
+  check("Infiltrate gives 30% on the first hit", Math.abs(early.damage - 1.3) < 1e-9);
+  check("Infiltrate still gives 30% after it", Math.abs(totalStats("ranged", true, { time: 5 }).damage - 1.3) < 1e-9);
+  check("Infiltrate runs out", (totalStats("ranged", true, { time: 9 }).damage ?? 1) === 1);
+
+  use("veteran", "combatsword_p1_m1", "lasgun_p1_m1", "veteran_increased_weakspot_power_after_combat_ability");
+  const plain = totalStats("ranged", true, { time: 20 });
+  const marked = totalStats("ranged", true, { time: 7 });
+  check("Marksman does nothing to body shots", hitWith(plain, false) === hitWith(marked, false));
+  check("Marksman makes headshots stronger", hitWith(marked, true) > hitWith(plain, true) * 1.05);
+
+  use("zealot", "combatknife_p1_m1", "lasgun_p1_m1", "zealot_stealth", "zealot_increased_duration");
+  const stealth = totalStats("melee", true, { first: true, time: 0 });
+  const later = totalStats("melee", true, { time: 1 });
+  check("Shroudfield crits on the first hit", critChance(stealth, equipped("m")) === 1);
+  check("Shroudfield is gone after it", critChance(later, equipped("m")) < 0.5 && !later.melee_rending_multiplier);
+  check("Master-Crafted Shroudfield comes after", later.backstab_damage === 1.5 && stealth.backstab_damage === 2.5);
+
+  // A switch on the Build tab can't be counted a second time.
+  for (const source of buffSources()) for (const buff of source.b) build.on[switchKey(source, buff)] = 1;
+  check("The ability isn't counted twice", totalStats("melee", true, { first: true, time: 0 }).backstab_damage === 2.5);
+
+  view.abilityActive = true;
+  for (const cls of CLASS_IDS) {
+    build = emptyBuild(cls);
+    build.tal = GAME.classes[cls].nodes.filter(node => node.t).map(node => node.id);
+    for (const slot of ["melee", "ranged"]) {
+      build[slot === "melee" ? "m" : "r"].id = GAME.weapons.find(w => w.slot === slot && (w.cls || []).includes(cls)).id;
+    }
+    check(cls + " page works with its abilities on", !/NaN|undefined|Infinity/.test(damageDealtPage()));
+  }
+  const known = new Set(Object.values(GAME.classes).flatMap(c => [...c.nodes, ...c.built].map(talent => talent.t)));
+  for (const id of [...Object.keys(ABILITY_BONUSES), ...Object.keys(TALENT_FIXES)]) {
+    if (!known.has(id)) check(`${id} is still in the game`, false);
+  }
+  build = before.build;
+  view.abilityActive = before.active;
+}
+
+// The numbers typed in by hand still match what the game says about each talent.
+function testTalentTexts(check) {
+  for (const talent of Object.values(GAME.classes).flatMap(c => [...c.nodes, ...c.built])) {
+    const text = gameText(talent.ds || "");
+    const buffs = [...(TALENT_FIXES[talent.t] || [])].filter(buff => buff.k !== "scale" && buff.k !== "on" && !/_hit$|impact|_vs_/.test(buff.s));
+    for (const { s, v, ty } of buffs) {
+      const amount = Math.abs(ty === "multiplicative_multiplier" ? v - 1 : v) * 100;
+      const shown = Number(amount.toFixed(2));
+      if (!new RegExp(`(^|[^\\d.])${String(shown).replace(".", "\\.")}%`).test(text)) check(`${talent.n}: ${s} ${shown}% is in its text`, false);
+    }
+  }
+}
+
+// The cheat sheet never puts the same blessing or perk on a weapon twice, or counts one blessing's brittleness twice.
+function testNoDoubles(check) {
+  let setups = 0;
+  for (const slot of ["melee", "ranged"]) {
+    for (const [id, { peaks }] of Object.entries(weaponRatings(slot))) {
+      for (const [armour, { perks, blessings }] of Object.entries(peaks)) {
+        setups++;
+        for (const [kind, picked] of Object.entries({ perks, blessings })) {
+          const names = picked.map(upgrade => upgrade.name);
+          if (new Set(names).size !== names.length) check(`${id} vs ${armour} has different ${kind}: ${names}`, false);
+          if (names.length > 2) check(`${id} vs ${armour} has two ${kind} at most`, false);
+        }
+      }
+    }
+  }
+  check("every setup was looked at for doubles", setups > 500);
+  for (const blessing of Object.values(GAME.fams).flat()) {
+    const { buffs, brittleness } = upgradeOf(blessing);
+    const twice = brittleness && buffs.some(buff => landsOnEnemy(buff) && /rending/.test(buff.s));
+    if (twice) check(`${blessing.n}'s brittleness is counted once`, false);
+  }
 }

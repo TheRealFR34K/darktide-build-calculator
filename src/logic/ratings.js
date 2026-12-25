@@ -1,5 +1,6 @@
 // The 1 to 10 weapon scores. These are this calculator's own ranking, not the game's.
 // Each score is the weapon built for exactly that armour (see peak.js), with 80% stats and no talents.
+// Bonuses count for as much of the time as they'd really be running (see uptime.js).
 
 const RATING_NAMES = ["Unarmoured", "Infested", "Flak", "Maniac", "Carapace", "Unyielding", "Mobility"];
 
@@ -47,7 +48,7 @@ const areRatingsReady = slot => !!ratingCache[ratingKey(slot)];
 
 function ratingKey(slot) {
   const horde = rivals().map(rival => [rival.mass, rival.health]);
-  return JSON.stringify([slot, currentClass().base.crit, build.cls === "psyker", horde]);
+  return JSON.stringify([slot, currentClass().base.crit, build.cls === "psyker", horde, slot === "melee" && view.perfectParries]);
 }
 
 function rateEveryWeapon(slot) {

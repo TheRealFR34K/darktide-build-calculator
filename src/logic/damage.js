@@ -50,6 +50,7 @@ function hitDamage(profile, targetIndex, armour, stats, hit = {}) {
     melee: !hit.ranged && !hit.explosion && !hit.tick,
     firstTarget: targetIndex === 1,
     special: !!profile.sp,
+    warp: asList(profile.sb).includes("warp_damage"),
     countsAsRanged: !!hit.ranged || !!profile.car,
   };
   attack.heavy = attack.melee && profile.st === "heavy";
@@ -172,6 +173,7 @@ function enemyBonuses(stats, onEnemy, attack, hit, tags) {
   if (hit.busy) add("damage_vs_nonthreat");
 
   if (hit.stagger >= 1) {
+    add("stagger_count_damage"); // counted as staggered once
     add("damage_vs_staggered");
     total += bonus(onEnemy, "damage_vs_staggered");
   }
@@ -199,6 +201,7 @@ function totalRending(stats, onEnemy, attack, hit) {
   if (attack.melee) add("melee_rending_multiplier");
   if (attack.heavy) add("melee_heavy_rending_multiplier");
   if (attack.countsAsRanged) add("ranged_rending_multiplier");
+  if (attack.warp) add("warp_attacks_rending_multiplier");
   if (hit.crit) add("critical_strike_rending_multiplier");
   if (hit.crit && attack.countsAsRanged) add("ranged_critical_strike_rending_multiplier");
   if (hit.elec) add("rending_vs_electrocuted_multiplier");

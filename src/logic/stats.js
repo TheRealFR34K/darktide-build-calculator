@@ -1,15 +1,28 @@
 // Collects every buff on the build and adds them up the way the game does.
 
+// The game hands these two auras' bonuses out through separate buffs, so they're missing from the talent's own data.
+// You're always inside your own aura, so they're always on.
+const AURA_BUFFS = {
+  dauntless_aura_base_02: [{ s: "extra_max_amount_of_wounds", v: 1, k: "on", ty: "value" }],
+  cryptic_ammo_aura: [{ s: "ammo_reserve_capacity", v: 0.15, k: "on", ty: "additive_multiplier" }],
+};
+function talentBuffs(talent) {
+  const buffs = [...asList(talent.b), ...(AURA_BUFFS[talent.t] || [])];
+  // Maxed Out Chems raises every Dependency stack from 3 to 4.
+  const moreStacks = /^broker_keystone_chemical/.test(talent.t) && hasTalent("broker_keystone_chemical_dependency_sub_3");
+  return moreStacks ? buffs.map(buff => ({ ...buff, m: 4 })) : buffs;
+}
+
 // Everything that gives a buff. "slot" limits a source to the weapon it's on.
 function buffSources() {
   const sources = [];
   const add = (id, name, text, buffs, slot) => sources.push({ src: id, n: name, ds: text, b: asList(buffs), w: slot });
 
-  for (const talent of builtInTalents()) add("t:" + talent.t, talent.n, talent.ds, talent.b);
+  for (const talent of builtInTalents()) add("t:" + talent.t, talent.n, talent.ds, talentBuffs(talent));
 
   const { nodes, stim } = currentClass();
   for (const node of nodes) {
-    if (node.t && build.tal.includes(node.id)) add("t:" + node.t, node.n, node.ds, node.b);
+    if (node.t && build.tal.includes(node.id)) add("t:" + node.t, node.n, node.ds, talentBuffs(node));
   }
 
   // A stimm only works after you use it, so nothing on it is always on.
@@ -67,7 +80,14 @@ const isAlwaysOn = buff => buff.k === "on";
 const switchKey = (source, buff) => `${source.src}|${buff.b || ""}|${buff.k}`;
 
 function addBuff(stats, buff, stacks) {
-  const { s: stat, v: value, ty: type } = buff;
+  const { s: stat, ty: type } = buff;
+  let value = buff.v;
+  // These list the full bonus at max stacks, so fewer stacks give part of it.
+  if (buff.k === "scale" && buff.m > 1) {
+    const share = Math.min(1, stacks / buff.m);
+    value = type === "multiplicative_multiplier" ? 1 + (value - 1) * share : value * share;
+    stacks = 1;
+  }
   if (type === "multiplicative_multiplier") {
     stats[stat] = (stats[stat] ?? 1) * Math.pow(value, stacks);
   } else {
@@ -83,24 +103,47 @@ const landsOnEnemy = buff =>
 // Adds up the build's stats while holding a weapon (null for either).
 // useSwitches also counts the buffs that come and go, as set on the Build page.
 // What lands on the enemy ends up in stats.onEnemy.
-function totalStats(slot, useSwitches) {
+// moment is a point in time after using your ability, see ability.js. It takes the place of the ability's own switches.
+function totalStats(slot, useSwitches, moment = null, enemyTags = []) {
   const stats = {};
   const onEnemy = {};
 
   for (const source of buffSources()) {
     if (source.w && slot && source.w !== slot) continue;
+    const kept = moment && source.src.startsWith("t:") ? keptSwitches(source.src.slice(2)) : null;
     for (const buff of source.b) {
+      if (kept && !isAlwaysOn(buff) && !kept.includes(buff.s)) continue;
       let stacks = 1;
       if (!isAlwaysOn(buff)) stacks = useSwitches ? build.on[switchKey(source, buff)] || 0 : 0;
       if (stacks) addBuff(landsOnEnemy(buff) ? onEnemy : stats, buff, stacks);
     }
   }
 
+  if (moment) addAbilityBonuses(stats, onEnemy, moment, enemyTags);
   addHavocPenalties(stats);
   addMaelstromBonuses(stats);
   addEventBonuses(stats);
+  addWoundResistance(stats);
   stats.onEnemy = onEnemy;
   return stats;
+}
+
+// From scripts/settings/difficulty/player_difficulty_settings.lua, by challenge. Havoc cuts your health, not your wounds.
+const BASE_WOUNDS = [4, 3, 3, 2, 2];
+const OGRYN_WOUNDS = [5, 4, 4, 3, 3];
+
+function maxWounds(stats) {
+  const wounds = build.cls === "ogryn" ? OGRYN_WOUNDS : BASE_WOUNDS;
+  const base = wounds[Math.min(wounds.length, currentDifficulty().ch) - 1];
+  return Math.max(1, base + (stats.extra_max_amount_of_wounds || 0));
+}
+
+// Blessed Constitution: 2.5% damage resistance for each wound you have, counting its own.
+const RESISTANCE_PER_WOUND = 0.025;
+
+function addWoundResistance(stats) {
+  if (!hasTalent("dauntless_passive_wound_bonus")) return;
+  stats.damage_taken_multiplier = (stats.damage_taken_multiplier ?? 1) * (1 - RESISTANCE_PER_WOUND * maxWounds(stats));
 }
 
 function addHavocPenalties(stats) {

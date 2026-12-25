@@ -21,6 +21,7 @@ const view = {
   side: "front",
   brittleness: 0,
   states: {},
+  abilityActive: false,
   debuffs: {},
   blessed: false,
   weakBoss: false,
@@ -56,6 +57,7 @@ const view = {
   sort: "Infested",
   worstFirst: false,
   ignoreMeta: false,
+  perfectParries: false,
   search: "",
 };
 

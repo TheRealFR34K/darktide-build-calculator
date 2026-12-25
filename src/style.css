@@ -545,11 +545,48 @@ tr:has(.star.on) {
   background: #a33f30;
 }
 
-.class-iconics ul:not(.hidden-details) {
+.everything {
   columns: 340px;
   margin: 8px 0;
 }
-.class-iconics > ul > li {
+.everything > li {
   break-inside: avoid;
   margin-bottom: 8px;
+}
+.loadout {
+  margin-bottom: 8px;
+}
+.loadout-slots {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 10px;
+  margin: 8px 0;
+}
+.loadout-slots section {
+  height: 170px;
+  padding: 8px 12px;
+  overflow: auto;
+  font-size: 13px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.loadout-slots h3 {
+  margin: 0 0 4px;
+  font-size: 13px;
+  color: var(--accent);
+}
+.loadout-slots section > div + div {
+  margin-top: 8px;
+}
+.loadout-slots p {
+  margin: 0 0 6px;
+  color: var(--amber);
+}
+
+@media (max-width: 640px) {
+  .loadout-slots section {
+    height: auto;
+    max-height: 170px;
+  }
 }

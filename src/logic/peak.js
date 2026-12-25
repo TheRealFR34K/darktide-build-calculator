@@ -81,12 +81,24 @@ function upgradeOf(option) {
 
 function readUpgrade(option) {
   const text = gameText(option.ds).replace(/<[^>]*>/g, "");
-  // Bonuses that build up and then reset are on for about half their stacks.
-  const resets = /until your next|discharges|resets on reload/i.test(text);
-  const buffs = option.b.map(buff => ({ ...buff, stacks: Math.ceil((buff.m || 1) * (resets ? 0.5 : 1)) }));
+  const buffs = [...option.b];
+  // Skullcrusher puts this on the enemy, 4 stacks a hit and 8 at most.
+  if (/Stack\(s\) of \+10% Damage if already Staggered/i.test(text)) {
+    buffs.push({ s: "damage_vs_staggered", v: 0.1, m: 8, k: "stack", tb: true, ty: "additive_multiplier" });
+  }
+  const effects = asList(option.h);
+  const trigger = {
+    events: effects.flatMap(effect => (effect.ev || []).map(event => event.n)),
+    checks: effects.flatMap(effect => effect.ck || []),
+    lasts: Math.max(0, ...effects.map(effect => effect.dur || effect.cdur || 0), ...buffs.map(buff => buff.d || 0)),
+    isChain: /chain|continuous/i.test(text),
+    hitsPerStack: Number(text.match(/for every (\d+) Single Target Hits/i)?.[1]) || 0,
+  };
   const firstAttack = text.match(/\+(\d+)% Strength on your First Attack every ([\d.]+) seconds/i);
   return {
     name: (option.n || option.ds).replace(/\{#.*?\}/g, ""),
+    text,
+    trigger,
     buffs,
     brittleness: brittlenessFrom(text),
     ticks: ticksFrom(text),
@@ -99,15 +111,49 @@ function readUpgrade(option) {
 
 /* ---- Trying builds ---- */
 
+// Free kills need a hit that kills outright, so an average bonus can fall just short of a kill you'd often get.
+// For those, each blessing is either fully on or off, weighted by how often that happens.
 function damageWith(weapon, attack, rival, upgrades) {
+  if (rival.crowd === 1 || !upgrades.some(upgrade => upgrade.freeKills)) {
+    return damageAt(weapon, attack, rival, upgrades);
+  }
+  const fight = fightOf(weapon, attack, rival);
+  let cases = [{ chance: 1, switched: new Map() }];
+  for (const upgrade of upgrades) {
+    const share = Math.max(0, ...upgrade.buffs.filter(isSometimesOn).map(buff => upgradeShare(upgrade, buff, fight)));
+    if (!share || share === 1) continue;
+    cases = cases.flatMap(({ chance, switched }) => [
+      { chance: chance * share, switched: new Map([...switched, [upgrade, 1]]) },
+      { chance: chance * (1 - share), switched: new Map([...switched, [upgrade, 0]]) },
+    ]);
+  }
+  return cases.reduce(
+    (total, { chance, switched }) => total + chance * damageAt(weapon, attack, rival, upgrades, switched),
+    0,
+  );
+}
+
+const isSometimesOn = buff => buff.k !== "on";
+
+function damageAt(weapon, attack, rival, upgrades, switched) {
   const stats = { onEnemy: {} };
-  for (const { buffs } of upgrades) {
-    for (const buff of buffs) addBuff(landsOnEnemy(buff) ? stats.onEnemy : stats, buff, buff.stacks);
+  const fight = fightOf(weapon, attack, rival);
+  for (const upgrade of upgrades) {
+    for (const buff of upgrade.buffs) {
+      const forced = isSometimesOn(buff) ? switched?.get(upgrade) : undefined;
+      const stacks = (buff.m || 1) * (forced ?? upgradeShare(upgrade, buff, fight));
+      if (stacks) addBuff(landsOnEnemy(buff) ? stats.onEnemy : stats, buff, stacks);
+    }
+    const crits = sureCrits(upgrade, fight);
+    if (crits) stats.critical_strike_chance = (stats.critical_strike_chance || 0) + crits;
   }
   for (const buff of weapon.blessed || []) addBuff(stats, buff, 1);
   const { swings } = attack;
   const averageSwing = swings.reduce((total, swing) => total + (swing.time || 0), 0) / swings.length;
-  const brittleness = Math.max(0, ...upgrades.map(upgrade => upgrade.brittleness));
+  const brittleness = Math.max(
+    0,
+    ...upgrades.map(upgrade => upgrade.brittleness && upgrade.brittleness * brittlenessShare(upgrade, fight)),
+  );
   if (brittleness) stats.onEnemy.rending_multiplier = (stats.onEnemy.rending_multiplier ?? 1) + brittleness;
   for (const { firstAttack } of upgrades) {
     if (!firstAttack) continue;
@@ -147,18 +193,18 @@ function damageWith(weapon, attack, rival, upgrades) {
       // If only crits put it on, it runs out between them.
       const critGap = averageSwing / attackSpeed(stats, weapon) / critChance(stats, weapon, swings[0].critChance);
       const uptime = onCrit ? Math.min(1, tick.dur / critGap) : 1;
-      damage += (enemies * uptime * tickDamage(tick, stacks, rival.armour, stats, hit)) / tick.every;
+      damage += (enemies * uptime * buildUpShare(fight) * tickDamage(tick, stacks, rival.armour, stats, hit)) / tick.every;
     }
     return damage;
   };
 
   if (weapon.slot === "melee" && rival.crowd === 1) {
-    return damageInOpenings(weapon, attack, stats, rival, hit) + tickDamagePerSecond(1);
+    return damageInOpenings(weapon, attack, stats, rival, hit, fight.heads) + tickDamagePerSecond(1);
   }
 
   const damageOn = target => damagePerSecond(weapon, attack, stats, rival.armour, target, rival.crowd, mass) || 0;
-  let damage = damageOn(hit);
-  if (rival.crowd > 1) damage = (damage + damageOn({ ...hit, weakspot: false, freeKills: 0 })) / 2;
+  const offHead = damageOn({ ...hit, weakspot: false, freeKills: 0 });
+  let damage = fight.heads * damageOn(hit) + (1 - fight.heads) * offHead;
   if (rival.crowd > 1 && poison && attack.ranged)
     damage = poisonedDamage(weapon, attack, stats, rival, poisonTick, damage);
   if (attack.isCharged) damage = damageWithMaceBlasts(weapon, attack, stats, rival, damage);
@@ -251,10 +297,14 @@ function openWithThrow(weapon, combo, rival) {
 /* ---- Openings ---- */
 
 // Average damage per second over every opening an enemy with this armour gives you.
-function damageInOpenings(weapon, attack, stats, rival, hit) {
+function damageInOpenings(weapon, attack, stats, rival, hit, heads = 1) {
   const amounts = new Map();
+  const offHead = { ...hit, weakspot: false };
   const damageOf = swing => {
-    if (!amounts.has(swing)) amounts.set(swing, swingResult(weapon, attack, swing, stats, rival.armour, hit).damage);
+    if (!amounts.has(swing)) {
+      const damageTo = target => swingResult(weapon, attack, swing, stats, rival.armour, target).damage;
+      amounts.set(swing, heads * damageTo(hit) + (heads < 1 ? (1 - heads) * damageTo(offHead) : 0));
+    }
     return amounts.get(swing);
   };
 
@@ -265,7 +315,9 @@ function damageInOpenings(weapon, attack, stats, rival, hit) {
   const longest = Math.max(...openings.map(opening => opening.seconds));
   const opened = opener && [opener, ...fromTheTop];
   const hits = hitsInTime(weapon, stats, opened || fromTheTop, swings, longest);
-  const plainHits = weapon.specialCooldown && hitsInTime(weapon, stats, fromTheTop, swings, longest);
+  // You won't parry everything, or always have your special powered up in time.
+  const usual = opener?.isRiposte ? (view.perfectParries ? 1 : USUAL.parries) : opener?.isPowered ? USUAL.specialReady : 1;
+  const plainHits = (weapon.specialCooldown || usual < 1) && hitsInTime(weapon, stats, fromTheTop, swings, longest);
 
   const damageBy = (landed, seconds) =>
     landed.filter(({ freeAt }) => freeAt <= seconds).reduce((total, { swing }) => total + damageOf(swing), 0);
@@ -276,7 +328,7 @@ function damageInOpenings(weapon, attack, stats, rival, hit) {
     let damage = damageBy(hits, seconds);
     if (plainHits) {
       // You get an opening every second attack, which can be sooner than the special is back.
-      const ready = Math.min(1, (2 * seconds) / weapon.specialCooldown);
+      const ready = usual * (weapon.specialCooldown ? Math.min(1, (2 * seconds) / weapon.specialCooldown) : 1);
       damage = ready * damage + (1 - ready) * damageBy(plainHits, seconds);
     }
     total += (weight * damage) / seconds;
@@ -308,7 +360,7 @@ function openWithSpecial(weapon, combo) {
   const input = combo.input.replace("_attack", "");
   const first = special && comboStep(weapon, special.state, input);
   if (!special?.step.powersUp || !first?.step.isPowered) return null;
-  const opener = { ...poweredSwing(weapon, first.step), time: first.step.windup + first.step.after };
+  const opener = { ...poweredSwing(weapon, first.step), isPowered: true, time: first.step.windup + first.step.after };
   const label = `${combo.label}, powered first hit`;
   const rest = extraCombo(weapon, label, [input], first.state);
   return rest && { ...combo, ...rest, opener, isPowered: true, after: first.state };
@@ -319,7 +371,7 @@ function ownFire(weapon) {
   const tick = GAME.ticks.find(
     option => option.id === (weapon.id.startsWith("forcestaff") ? "warp_fire" : "flamer_assault"),
   );
-  return { tick, stacks: tick.m };
+  return { tick, stacks: FLAMES[weapon.id]?.most ?? tick.m };
 }
 
 // Parrying swords: parry the attack instead of dodging it, and the opening starts with the riposte.
@@ -330,6 +382,7 @@ function openWithRiposte(weapon, combo) {
   const name = build.cls === "psyker" && weapon.acts[psykerName] ? psykerName : parry.c.parry[0];
   const riposte = weapon.acts[name];
   const opener = {
+    isRiposte: true,
     action: name,
     profile: riposte.p[0],
     critChance: riposte.cc || 0,
@@ -348,7 +401,6 @@ const EXTRA_COMBOS = {
   "Special attacks": ["special"],
   "Special, light": ["special", "light"],
   "Special, heavy": ["special", "heavy"],
-  "Push attacks": ["push", "follow"],
 };
 
 // Repeats some inputs until the weapon is back where it was. Returns the part that loops, and the swings before it.
@@ -507,9 +559,8 @@ function everyAttack(weapon, attacks, rival) {
       : attacks;
     return [...shots, ...gunMelee(weapon)];
   }
-  // Pushing costs stamina, so you can't do it all the way through a horde.
+  // Pushing costs stamina, so you can only open with it (see findMixes), not do it over and over.
   const extras = Object.entries(EXTRA_COMBOS)
-    .filter(([, inputs]) => rival.crowd === 1 || !inputs.includes("push"))
     .map(([label, inputs]) => extraCombo(weapon, label, inputs));
   extras.push(...bestMixes(weapon, rival));
   const plain = attacks.filter(attack => !attack.isPowered);
@@ -527,10 +578,19 @@ function everyAttack(weapon, attacks, rival) {
 
 // Attacks this far behind with no perks or blessings never catch up, so they aren't worth trying everything on.
 const WORTH_TRYING = 0.6;
+const FINALISTS = 3;
 
 const pairsOf = list => list.flatMap((first, index) => list.slice(index + 1).map(second => [first, second]));
 
-// Tries everything alone, then the best few together. Returns { damage, attack, perks, blessings }.
+// How much of a blessing's full bonus got counted, to show next to its name.
+function averageShare(upgrade, fight) {
+  if (upgrade.brittleness) return brittlenessShare(upgrade, fight);
+  const changing = upgrade.buffs.filter(buff => buff.k !== "on" || NEEDS_STAGGER.test(buff.s));
+  const shares = (changing.length ? changing : upgrade.buffs).map(buff => upgradeShare(upgrade, buff, fight));
+  return shares.length ? Math.max(...shares) : null;
+}
+
+// Picks the best perks, the best blessings to go with them, then the perks again to suit those. Returns { damage, attack, perks, blessings }.
 function bestBuildAgainst(weapon, attacks, rival) {
   let best = { damage: 0, perks: [], blessings: [] };
   const bare = everyAttack(weapon, attacks, rival).map(attack => ({
@@ -538,23 +598,38 @@ function bestBuildAgainst(weapon, attacks, rival) {
     damage: damageWith(weapon, attack, rival, []),
   }));
   const bestBare = Math.max(...bare.map(({ damage }) => damage));
-  for (const { attack, damage: bareDamage } of bare) {
-    if (bareDamage < bestBare * WORTH_TRYING) continue;
+  const allPerks = perksFor(weapon.slot).map(upgradeOf);
+  const allBlessings = blessingsFor(weapon).map(upgradeOf);
+  const bestPair = (attack, options, others, howMany) => {
     const damageOf = upgrades => damageWith(weapon, attack, rival, upgrades);
-    const bestPair = (options, others) => {
-      const alone = options
-        .map(option => ({ option, damage: damageOf([...others, option]) }))
-        .sort((a, b) => b.damage - a.damage);
-      // Free kills only pay off once something else makes the axe kill in one hit, so always try those.
-      const few = alone.filter(({ option }, index) => index < 4 || option.freeKills).map(({ option }) => option);
-      return pairsOf(few)
-        .map(pair => ({ pair, damage: damageOf([...others, ...pair]) }))
-        .reduce((a, b) => (b.damage > a.damage ? b : a), { pair: few, damage: 0 }).pair;
-    };
-    const perks = bestPair(perksFor(weapon.slot).map(upgradeOf), []);
-    const blessings = bestPair(blessingsFor(weapon).map(upgradeOf), perks);
-    const damage = damageOf([...perks, ...blessings]);
-    if (damage > best.damage) best = { damage, attack, perks, blessings };
+    const alone = options
+      .map(option => ({ option, damage: damageOf([...others, option]) }))
+      .sort((a, b) => b.damage - a.damage);
+    // Free kills only pay off once something else makes the axe kill in one hit, so always try those.
+    const few = alone.filter(({ option }, index) => index < howMany || option.freeKills).map(({ option }) => option);
+    return pairsOf(few)
+      .map(pair => ({ pair, damage: damageOf([...others, ...pair]) }))
+      .reduce((a, b) => (b.damage > a.damage ? b : a), { pair: few, damage: 0 });
+  };
+
+  // A quick look at every attack first. The best perks for an armour hardly change between attacks, so pick those once.
+  const strongest = bare.find(({ damage }) => damage === bestBare)?.attack;
+  if (!strongest) return best;
+  const usualPerks = bestPair(strongest, allPerks, [], 4).pair;
+  const reached = bare
+    .filter(({ damage }) => damage >= bestBare * WORTH_TRYING)
+    .map(({ attack }) => ({ attack, damage: bestPair(attack, allBlessings, usualPerks, 4).damage }))
+    .sort((a, b) => b.damage - a.damage);
+
+  // Then every pair of blessings on the ones that did best, with the perks picked again to suit them.
+  for (const { attack } of reached.slice(0, FINALISTS)) {
+    const firstPerks = attack === strongest ? usualPerks : bestPair(attack, allPerks, [], 4).pair;
+    const blessings = bestPair(attack, allBlessings, firstPerks, Infinity).pair;
+    for (const perks of [firstPerks, bestPair(attack, allPerks, blessings, 4).pair]) {
+      const damage = damageWith(weapon, attack, rival, [...perks, ...blessings]);
+      if (damage > best.damage) best = { damage, attack, perks, blessings };
+    }
   }
+  if (best.attack) best.shares = best.blessings.map(blessing => averageShare(blessing, fightOf(weapon, best.attack, rival)));
   return best;
 }

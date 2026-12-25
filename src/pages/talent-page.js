@@ -37,7 +37,7 @@ function talentPage(isStimm) {
       <button data-action="${isStimm ? "clear-stimm" : "clear-talents"}">Clear</button>
       <span class="note">Click to take or drop. Hover or tap for the details.</span>
     </div>
-    ${isStimm ? "" : classIconics()}
+    ${isStimm ? "" : loadoutBox()}
     <div id="talent-details">Point at a talent to read it.</div>
     <div class="talent-tree">
       <div style="position:relative;width:${place.width}px;height:${place.height}px">
@@ -47,21 +47,49 @@ function talentPage(isStimm) {
     </div>`;
 }
 
-// What the class gets for free. The starting aura and abilities drop off once you pick another.
-function classIconics() {
-  const active = builtInTalents();
-  const items = currentClass().built.map(talent => {
-    const replaced = active.includes(talent) ? "" : " <em>(replaced by one you picked)</em>";
-    return `<li><b>${gameText(talent.n)}</b>${replaced}<br>${gameText(talent.ds)}${hiddenDetails(talent)}</li>`;
+// What the box above the tree shows. The Sister picks two Acts of Faith in place of a blitz and an ability.
+const LOADOUT_SLOTS = [
+  ["Blitz", "tactical"],
+  ["Aura", "aura"],
+  ["Ability", "ability"],
+  ["Acts of Faith", "ability_choice"],
+  ["Keystone", "keystone"],
+];
+
+// What fills each slot right now: your picks, or what the class starts with until you pick. Then its upgrades.
+function currentLoadout() {
+  const { nodes, built } = currentClass();
+  const taken = takenTalents();
+  return LOADOUT_SLOTS.filter(([, type]) => [...nodes, ...built].some(t => t.ty === type || t.until_you_take === type)).map(
+    ([name, type]) => {
+      const picked = taken.filter(node => node.ty === type);
+      const free = builtInTalents().filter(talent => talent.until_you_take === type);
+      return { name, talents: picked.length ? picked : free, upgrades: taken.filter(n => n.ty === type + "_modifier") };
+    },
+  );
+}
+
+// Kept short, because pointing at a talent in the tree shows everything about it.
+function loadoutBox() {
+  const describe = talent => `<b>${gameText(talent.n)}</b><br>${gameText(talent.ds)}`;
+  const slots = currentLoadout().map(({ name, talents, upgrades }) => {
+    const main = talents.map(talent => `<div>${describe(talent)}</div>`).join("") || "<div><em>None picked yet</em></div>";
+    const names = upgrades.map(upgrade => gameText(upgrade.n)).join(", ");
+    return `<section><h3>${name}</h3>${names ? `<p>With ${names}</p>` : ""}${main}</section>`;
   });
-  return `<details class="class-iconics" open>
-    <summary>Class Iconic: what every ${escapeHtml(currentClass().name)} gets for free</summary>
-    <ul>${items.join("")}</ul>
+  const passives = currentClass().built.filter(talent => !talent.until_you_take);
+  if (passives.length) {
+    const list = passives.map(talent => `<div>${describe(talent)}</div>`).join("");
+    slots.push(`<section class="always-on"><h3>Always on for every ${escapeHtml(currentClass().name)}</h3>${list}</section>`);
+  }
+  return `<details class="loadout" open>
+    <summary>Your current loadout</summary>
+    <div class="loadout-slots">${slots.join("")}</div>
   </details>`;
 }
 
 // Room for one talent box with a three-line name, and a gap. Matches .node in style.css.
-const NODE_SPACE = { width: 96, height: 52 };
+const NODE_SPACE = { width: 106, height: 64 };
 
 // The game's talents sit closer together than our boxes are wide, so the tree gets stretched until none touch.
 // Taller is better than wider, because you already scroll down.

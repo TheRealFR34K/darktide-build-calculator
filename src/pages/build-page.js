@@ -16,7 +16,8 @@ function buildPage() {
     ${build.m.id || build.r.id ? "" : startHere()}
     <div class="grid">${pickers.join("")}</div>
     <div class="columns">${results.join("")}</div>
-    ${buffSwitches()}`;
+    ${buffSwitches()}
+    ${breakdownCard()}`;
 }
 
 const startHere = () =>
@@ -278,7 +279,7 @@ function teammatesCard() {
       [
         row("<b>Revive, rescue or pull up a teammate</b>", helpTime(REVIVE_SECONDS)),
         row("Cut someone out of a net", helpTime(NET_SECONDS)),
-        row("Extra wounds", stats => whole(stats.extra_max_amount_of_wounds || 0)),
+        row("Max wounds", stats => whole(maxWounds(stats))),
         percentRow("Block cost", "block_cost_multiplier"),
         percentRow("Sprint stamina cost", "sprinting_cost_multiplier"),
         percentRow("All stamina costs", "stamina_cost_multiplier"),
@@ -324,12 +325,13 @@ function buffSwitch(key, name, buffs) {
   const maxStacks = Math.max(1, ...buffs.map(buff => buff.m || 1));
   const stacks = build.on[key] || 0;
 
-  const describe = ({ s: stat, v: value, ty: type }) => {
+  const describe = ({ s: stat, v: value, ty: type, k: kind, m: max }) => {
     const sign = value > 0 ? "+" : "";
     let amount = sign + percent(value);
     if (type === "multiplicative_multiplier") amount = "×" + Number(value).toFixed(2);
     else if (type === "value" && Math.abs(value) >= 1) amount = sign + value;
-    return escapeHtml(readableName(stat).toLowerCase()) + " " + amount;
+    const upTo = kind === "scale" && max > 1 ? " up to " : " ";
+    return escapeHtml(readableName(stat).toLowerCase()) + upTo + amount;
   };
 
   const slider = `<input type="range" min="0" max="${maxStacks}" value="${stacks}" data-stacks="${escapeHtml(key)}">

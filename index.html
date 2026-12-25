@@ -554,13 +554,50 @@ tr:has(.star.on) {
   background: #a33f30;
 }
 
-.class-iconics ul:not(.hidden-details) {
+.everything {
   columns: 340px;
   margin: 8px 0;
 }
-.class-iconics > ul > li {
+.everything > li {
   break-inside: avoid;
   margin-bottom: 8px;
+}
+.loadout {
+  margin-bottom: 8px;
+}
+.loadout-slots {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 10px;
+  margin: 8px 0;
+}
+.loadout-slots section {
+  height: 170px;
+  padding: 8px 12px;
+  overflow: auto;
+  font-size: 13px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.loadout-slots h3 {
+  margin: 0 0 4px;
+  font-size: 13px;
+  color: var(--accent);
+}
+.loadout-slots section > div + div {
+  margin-top: 8px;
+}
+.loadout-slots p {
+  margin: 0 0 6px;
+  color: var(--amber);
+}
+
+@media (max-width: 640px) {
+  .loadout-slots section {
+    height: auto;
+    max-height: 170px;
+  }
 }
 
 </style>
@@ -693,6 +730,261 @@ const blessingsFor = weapon => (weapon ? (GAME.fams[weapon.fam] || []).toSorted(
 
 // kind is "melee", "ranged" or "gadget" (the game's word for curios).
 const perksFor = kind => GAME.perks.filter(perk => perk.g.startsWith(kind));
+
+/* ===== logic/talent-fixes.js ===== */
+// Talents whose raw numbers in the game's files aren't what you get.
+//
+// Some are stored as 100% and scaled down by a function while you play. Others share one buff with their keystone,
+// so the export lists the keystone's whole bonus on every upgrade. Each talent here gets only what it really adds.
+//
+// "stack": v for each stack. "scale": v is the full bonus at m stacks, and fewer stacks give part of it.
+
+const adds = (s, v, k, m, extra) => ({ s, v, k, m, ty: "additive_multiplier", ...extra });
+const multiplies = (s, v, k, m, extra) => ({ s, v, k, m, ty: "multiplicative_multiplier", ...extra });
+const flatBonus = (s, v, k, m, extra) => ({ s, v, k, m, ty: "value", ...extra });
+
+const precisionBonus = stacks => [
+  adds("damage", 0.01, "stack", stacks),
+  adds("critical_strike_damage", 0.02, "stack", stacks),
+  adds("weakspot_damage", 0.025, "stack", stacks),
+];
+
+// These aren't real stats. kills.js reads them to know what each hit puts on the enemy while the switch is on.
+const onHit = (what, v, extra) => flatBonus(what + "_hit", v, "proc", 1, extra);
+
+const TALENT_FIXES = {
+  // Veteran
+  veteran_combat_ability_elite_and_special_outlines: [
+    adds("ranged_damage", 0.25, "cond", 1),
+    adds("ranged_weakspot_damage", 0.25, "cond", 1),
+    adds("ranged_impact_modifier", 0.5, "cond", 1),
+  ],
+  veteran_snipers_focus: [
+    adds("ranged_finesse_modifier_bonus", 0.075, "stack", 10),
+    adds("reload_speed", 0.01, "stack", 10),
+  ],
+  veteran_improved_tag: [multiplies("damage_taken_multiplier", 1.05, "stack", 4)],
+  veteran_improved_tag_more_damage: [multiplies("damage_taken_multiplier", 1.05, "stack", 2)],
+
+  // Zealot
+  zealot_hits_grant_stacking_damage: [adds("melee_damage", 0.04, "stack", 5, { d: 5 })],
+  zealot_stacking_melee_damage_after_dodge: [adds("melee_damage", 0.05, "stack", 3, { d: 8 })],
+  zealot_bled_enemies_take_more_damage: [multiplies("damage_taken_multiplier", 1.15, "proc", 1, { d: 5 })],
+  zealot_elite_kills_empowers: [adds("damage", 0.1, "proc", 1, { d: 5 })],
+  zealot_weapon_special_damage: [adds("melee_damage", 0.2, "proc", 1, { d: 5 })],
+  zealot_fanatic_rage_improved: [flatBonus("critical_strike_chance", 0.1, "proc", 1, { d: 8 })],
+  zealot_resist_death_fire: [onHit("burn_on_melee", 3), onHit("burn_on_ranged", 1)],
+  zealot_fanatic_rage: [flatBonus("critical_strike_chance", 0.15, "proc", 1, { d: 8 })],
+
+  // Psyker
+  psyker_discharge_damage_debuff: [multiplies("damage_taken_multiplier", 1.1, "proc", 1, { d: 8 })],
+  psyker_new_mark_passive: [adds("movement_speed", 0.2, "proc", 1, { d: 2.5 }), ...precisionBonus(15)],
+  psyker_mark_increased_max_stacks: precisionBonus(10),
+  psyker_mark_increased_duration: [],
+
+  // Ogryn
+  ogryn_staggering_increases_damage: [adds("melee_damage_taken_modifier", 0.15, "proc", 1, { d: 5, tb: true })],
+  ogryn_leadbelcher_no_ammo_chance: [adds("ranged_damage", 0.02, "stack", 10, { d: 10 })],
+  ogryn_blo_ally_ranged_buffs: [adds("ranged_damage", 0.15, "proc", 1, { d: 8 })],
+  ogryn_damage_taken_by_all_increases_strength_tdr: [
+    adds("power_level_modifier", 0.02, "stack", 5, { d: 10 }),
+    multiplies("toughness_damage_taken_multiplier", 0.85, "proc", 1, { d: 10, b: "defense_max" }),
+  ],
+  ogryn_kills_grant_crit_chance: [flatBonus("critical_strike_chance", 0.02, "stack", 8, { d: 12 })],
+  ogryn_revenge_damage: [adds("damage", 0.15, "proc", 1, { d: 5 })],
+  ogryn_block_all_attacks: [adds("melee_damage", 0.2, "proc", 1)],
+  ogryn_stacking_attack_speed: [adds("melee_attack_speed", 0.025, "stack", 5, { d: 5 })],
+  ogryn_melee_improves_ranged: [adds("ranged_damage", 0.03, "stack", 5, { d: 10 })],
+  ogryn_special_ammo_fire_shots: [onHit("burn_on_ranged", 4)],
+  ogryn_carapace_armor: [
+    adds("toughness_replenish_modifier", 0.03, "stack", 10),
+    multiplies("toughness_damage_taken_multiplier", 0.97, "stack", 10),
+  ],
+  ogryn_carapace_armor_more_toughness: [adds("toughness_replenish_modifier", 0.025, "stack", 10)],
+  ogryn_knocked_allies_grant_damage_reduction: [multiplies("damage_taken_multiplier", 0.4, "scale", 3)],
+  ogryn_nearby_bleeds_reduce_damage_taken: [multiplies("damage_taken_multiplier", 0.7, "scale", 6)],
+  ogryn_heavy_hitter_max_stacks_improves_toughness: [adds("toughness_melee_replenish", 0.15, "stack", 8)],
+  ogryn_heavy_hitter_max_stacks_improves_attack_speed: [adds("attack_speed", 0.1, "proc", 1)],
+
+  // Arbitrator
+  adamant_terminus_warrant: [
+    adds("melee_power_level_modifier", 0.1, "proc", 1, { d: 12, b: "melee_justice" }),
+    multiplies("toughness_damage_taken_multiplier", 0.8, "proc", 1, { d: 12, b: "melee_justice" }),
+    adds("ranged_power_level_modifier", 0.1, "proc", 1, { d: 12, b: "ranged_justice" }),
+    adds("ranged_max_hit_mass_attack_modifier", 0.5, "proc", 1, { d: 12, b: "ranged_justice" }),
+  ],
+  adamant_terminus_warrant_improved_combined: [
+    adds("melee_attack_speed", 0.1, "proc", 1, { d: 12 }),
+    adds("ranged_attack_speed", 0.1, "proc", 1, { d: 12 }),
+    flatBonus("critical_strike_chance", 0.1, "proc", 1, { d: 12 }),
+  ],
+  adamant_forceful_ability_damage: [adds("power_level_modifier", 0.025, "stack", 10, { d: 12 })],
+  adamant_stance_elite_kills_stack_damage: [adds("damage", 0.075, "stack", 6, { d: 12 })],
+  adamant_charge: [adds("damage", 0.25, "proc", 1, { d: 6 }), adds("impact_modifier", 0.5, "proc", 1, { d: 6 })],
+  adamant_stance: [
+    adds("power_level_modifier", 0.2, "proc", 1, { d: 10 }),
+    multiplies("damage_taken_multiplier", 0.3, "proc", 1, { d: 10 }),
+  ],
+  adamant_drone_buff_talent: [
+    adds("attack_speed", 0.1, "proc", 1, { d: 20 }),
+    multiplies("toughness_damage_taken_multiplier", 0.7, "proc", 1, { d: 20 }),
+  ],
+  adamant_stacking_weakspot_strength: [adds("weakspot_power_level_modifier", 0.02, "stack", 8, { d: 10 })],
+  adamant_pinning_dog_bonus_moving_towards: [
+    adds("damage", 0.1, "proc", 1, { d: 5 }),
+    adds("movement_speed", 0.1, "proc", 1, { d: 5 }),
+  ],
+  adamant_crit_chance_on_kill: [flatBonus("critical_strike_chance", 0.02, "stack", 8, { d: 10 })],
+  adamant_pinning_dog_elite_damage: [
+    adds("damage_vs_elites", 0.15, "proc", 1, { d: 8 }),
+    adds("damage_vs_specials", 0.15, "proc", 1, { d: 8 }),
+  ],
+  adamant_stacking_damage: [adds("damage", 0.02, "stack", 5, { d: 5 })],
+  adamant_staggering_enemies_take_more_damage: [
+    adds("melee_damage_taken_modifier", 0.15, "proc", 1, { d: 5, tb: true }),
+  ],
+
+  // Hive Scum
+  broker_passive_ramping_backstabs: [adds("melee_power_level_modifier", 0.1, "stack", 5)],
+  broker_keystone_vultures_mark_on_kill: [
+    adds("ranged_damage", 0.05, "stack", 3, { d: 8 }),
+    flatBonus("ranged_critical_strike_chance", 0.05, "stack", 3, { d: 8 }),
+    adds("movement_speed", 0.05, "stack", 3, { d: 8 }),
+  ],
+  broker_passive_damage_on_reload: [adds("ranged_damage", 0.02, "stack", 11, { d: 7 })],
+  broker_passive_crit_grants_damage: [adds("melee_damage", 0.005, "stack", 30)],
+  broker_passive_melee_damage_carry_over: [],
+  broker_passive_damage_after_toxined_enemies: [adds("damage", 0.05, "stack", 3)],
+  broker_passive_dr_damage_tradeoff_on_stamina: [
+    multiplies("damage_taken_multiplier", 0.8, "scale", 10, { b: "stamina_left" }),
+    adds("melee_damage", 0.2, "scale", 10, { b: "stamina_spent" }),
+  ],
+  broker_keystone_adrenaline_junkie: [
+    adds("melee_attack_speed", 0.1, "proc", 1, { d: 10 }),
+    adds("melee_damage", 0.25, "proc", 1, { d: 10 }),
+  ],
+  broker_keystone_adrenaline_junkie_sub_3: [],
+  broker_keystone_adrenaline_junkie_sub_4: [],
+  broker_keystone_adrenaline_junkie_sub_5: [],
+  broker_keystone_chemical_dependency: [adds("combat_ability_resource_regen_modifier", 0.1, "stack", 3)],
+  broker_keystone_chemical_dependency_sub_1: [flatBonus("critical_strike_chance", 0.05, "stack", 3)],
+  broker_keystone_chemical_dependency_sub_2: [multiplies("toughness_damage_taken_multiplier", 0.95, "stack", 3)],
+  broker_keystone_chemical_dependency_sub_3: [],
+  broker_ability_punk_rage: [
+    adds("melee_power_level_modifier", 0.35, "proc", 1, { d: 10 }),
+    adds("melee_attack_speed", 0.2, "proc", 1, { d: 10 }),
+    multiplies("damage_taken_multiplier", 0.75, "proc", 1, { d: 10 }),
+  ],
+  broker_ability_punk_rage_sub_1: [adds("melee_heavy_rending_multiplier", 0.25, "cond", 1)],
+  broker_ability_punk_rage_sub_2: [
+    adds("max_hit_mass_attack_modifier", 0.5, "cond", 1),
+    adds("max_hit_mass_impact_modifier", 0.5, "cond", 1),
+    adds("melee_power_level_modifier", 0.025, "stack", 10),
+  ],
+  broker_ability_punk_rage_sub_4: [],
+  broker_ability_focus_improved: [
+    adds("sprint_movement_speed", 0.2, "proc", 1, { d: 10 }),
+    multiplies("sprinting_cost_multiplier", 0, "proc", 1, { d: 10 }),
+  ],
+  broker_ability_focus_sub_2: [
+    adds("ranged_rending_multiplier", 0.15, "cond", 1),
+    adds("ranged_damage", 0.03, "stack", 5),
+  ],
+  broker_ability_focus_sub_3: [],
+
+  // Skitarius. The charges go up to 3, and their toughness resistance adds up: 10% + 2.5% each.
+  cryptic_dissector: [
+    adds("damage", 0.025, "stack", 6),
+    multiplies("toughness_damage_taken_multiplier", 0.85, "scale", 6),
+  ],
+  cryptic_dissector_crit_attack_speed: [
+    flatBonus("critical_strike_chance", 0.015, "stack", 6),
+    adds("melee_attack_speed", 0.015, "stack", 6),
+  ],
+  cryptic_overload_keystone_permastack: [
+    adds("damage", 0.15, "proc", 1, { b: "8_overloads" }),
+    multiplies("toughness_damage_taken_multiplier", 0.8, "proc", 1, { b: "16_overloads" }),
+  ],
+  cryptic_stamina_increases_damage: [adds("damage", 0.15, "proc", 1, { d: 4 })],
+  cryptic_elite_kills_damage: [adds("damage", 0.05, "stack", 4, { d: 15 })],
+  cryptic_redline_strength: [adds("power_level_modifier", 0.05, "stack", 4, { d: 10 })],
+  cryptic_hybrid_damage: [
+    adds("ranged_damage", 0.03, "stack", 5, { d: 8, b: "melee_kills" }),
+    adds("melee_damage", 0.03, "stack", 5, { d: 8, b: "ranged_kills" }),
+  ],
+  cryptic_melee_attacks_give_melee_attack_speed: [adds("melee_attack_speed", 0.025, "stack", 5, { d: 3 })],
+  cryptic_stacking_melee_damage: [adds("damage", 0.03, "stack", 5, { d: 8 })],
+  cryptic_next_hit_all_damage_on_dodge: [
+    adds("melee_damage", 0.15, "proc", 1),
+    adds("ranged_damage", 0.15, "proc", 1),
+  ],
+  cryptic_precision_stance_damage_on_elite_kill: [adds("damage", 0.05, "stack", 5, { d: 10 })],
+  cryptic_chordclaw: [adds("melee_damage", 0.3, "proc", 1), adds("melee_rending_multiplier", 0.5, "proc", 1)],
+  cryptic_tdr_based_on_charge: [
+    multiplies("toughness_damage_taken_multiplier", 0.9, "on"),
+    multiplies("toughness_damage_taken_multiplier", 0.825 / 0.9, "scale", 3),
+  ],
+  cryptic_damage_vs_electrocuted_scaling_on_charge: [
+    adds("damage_vs_electrocuted", 0.1, "on"),
+    adds("damage_vs_electrocuted", 0.05, "stack", 3),
+  ],
+
+  // Sister
+  dauntless_passive_aoe_push_and_attack_speed_on_resource_consumption: [
+    adds("attack_speed", 0.1, "proc", 1, { d: 6 }),
+    adds("movement_speed", 0.05, "proc", 1, { d: 6 }),
+  ],
+  dauntless_passive_damage_on_melee_multi_hit: [adds("damage", 0.15, "proc", 1, { d: 4 })],
+  dauntless_passive_heavy_attacks_increases_heavy_attacks_damage: [
+    adds("melee_heavy_power_level_modifier", 0.03, "stack", 4, { d: 5 }),
+  ],
+  dauntless_passive_strength_on_ability_used: [adds("power_level_modifier", 0.1, "proc", 1, { d: 10 })],
+  dauntless_passive_ally_ranged_on_ability: [
+    adds("damage", 0.15, "proc", 1, { d: 10 }),
+    adds("movement_speed", 0.05, "proc", 1, { d: 10 }),
+  ],
+  dauntless_passive_rending_on_weakspot_hit: [adds("melee_rending_multiplier", 0.04, "stack", 3, { d: 4 })],
+  dauntless_passive_melee_hits_dmg: [adds("melee_damage", 0.03, "stack", 5, { d: 8 })],
+  dauntless_passive_power_level_and_damage_reduction_on_corruption_heal: [
+    adds("power_level_modifier", 0.1, "proc", 1, { d: 10, b: "healing" }),
+    multiplies("damage_taken_multiplier", 0.9, "proc", 1, { d: 10, b: "suffering" }),
+  ],
+  dauntless_passive_ranged_holy_debuff: [onHit("sanctification_on_ranged", 4, { d: 8 })],
+  dauntless_ability_prayer_holy: [onHit("sanctification_on_any", 2, { d: 10 })],
+  dauntless_passive_allies_get_toughness_replenishment_and_corruption_resistance: [
+    adds("toughness_replenish_modifier", 0.2, "on"),
+    multiplies("corruption_taken_multiplier", 0.8, "on"),
+  ],
+  dauntless_passive_melee_faith_scaling: [
+    adds("damage", 0.15, "scale", 10, { b: "faith_left" }),
+    multiplies("damage_taken_multiplier", 0.85, "scale", 10, { b: "faith_spent" }),
+  ],
+  dauntless_passive_reduced_damage_taken_based_on_current_ability_resource: [
+    multiplies("damage_taken_multiplier", 0.8, "scale", 10),
+  ],
+  dauntless_passive_sanctification_defense: [multiplies("toughness_damage_taken_multiplier", 0.85, "scale", 5)],
+  dauntless_passive_attack_speed_based_on_faith: [adds("attack_speed", 0.025, "stack", 5)],
+};
+
+// Hallowed Blade needs to know if the sword is blessed.
+for (const weapon of GAME.weapons) {
+  const [blessed] = weapon.blessed || [];
+  if (blessed?.b === "melee_power_bonus_on_bless") weapon.blessed.push(flatBonus("blessed_blade", 1, "cond", 1, { b: blessed.b }));
+}
+
+for (const { nodes, built } of Object.values(GAME.classes)) {
+  for (const talent of [...nodes, ...built]) {
+    if (TALENT_FIXES[talent.t]) talent.b = TALENT_FIXES[talent.t].map(buff => ({ b: talent.t, ...buff }));
+    for (const buff of asList(talent.b)) {
+      // You can hold more of these, but only one works at a time.
+      if (buff.b === "psyker_empowered_grenades_passive_visual_buff") buff.m = 1;
+      if (buff.b !== "dauntless_keystone_radiance_stack") continue;
+      // Radiance is stored with one more stack than you can have.
+      buff.m = 25;
+      if (buff.k === "cond") buff.k = "stack";
+    }
+  }
+}
 
 /* ===== logic/build.js ===== */
 // The build being edited, and the weapons as that build has them.
@@ -852,16 +1144,29 @@ const hasTalent = talent => takenTalents().some(node => node.t === talent);
 /* ===== logic/stats.js ===== */
 // Collects every buff on the build and adds them up the way the game does.
 
+// The game hands these two auras' bonuses out through separate buffs, so they're missing from the talent's own data.
+// You're always inside your own aura, so they're always on.
+const AURA_BUFFS = {
+  dauntless_aura_base_02: [{ s: "extra_max_amount_of_wounds", v: 1, k: "on", ty: "value" }],
+  cryptic_ammo_aura: [{ s: "ammo_reserve_capacity", v: 0.15, k: "on", ty: "additive_multiplier" }],
+};
+function talentBuffs(talent) {
+  const buffs = [...asList(talent.b), ...(AURA_BUFFS[talent.t] || [])];
+  // Maxed Out Chems raises every Dependency stack from 3 to 4.
+  const moreStacks = /^broker_keystone_chemical/.test(talent.t) && hasTalent("broker_keystone_chemical_dependency_sub_3");
+  return moreStacks ? buffs.map(buff => ({ ...buff, m: 4 })) : buffs;
+}
+
 // Everything that gives a buff. "slot" limits a source to the weapon it's on.
 function buffSources() {
   const sources = [];
   const add = (id, name, text, buffs, slot) => sources.push({ src: id, n: name, ds: text, b: asList(buffs), w: slot });
 
-  for (const talent of builtInTalents()) add("t:" + talent.t, talent.n, talent.ds, talent.b);
+  for (const talent of builtInTalents()) add("t:" + talent.t, talent.n, talent.ds, talentBuffs(talent));
 
   const { nodes, stim } = currentClass();
   for (const node of nodes) {
-    if (node.t && build.tal.includes(node.id)) add("t:" + node.t, node.n, node.ds, node.b);
+    if (node.t && build.tal.includes(node.id)) add("t:" + node.t, node.n, node.ds, talentBuffs(node));
   }
 
   // A stimm only works after you use it, so nothing on it is always on.
@@ -919,7 +1224,14 @@ const isAlwaysOn = buff => buff.k === "on";
 const switchKey = (source, buff) => `${source.src}|${buff.b || ""}|${buff.k}`;
 
 function addBuff(stats, buff, stacks) {
-  const { s: stat, v: value, ty: type } = buff;
+  const { s: stat, ty: type } = buff;
+  let value = buff.v;
+  // These list the full bonus at max stacks, so fewer stacks give part of it.
+  if (buff.k === "scale" && buff.m > 1) {
+    const share = Math.min(1, stacks / buff.m);
+    value = type === "multiplicative_multiplier" ? 1 + (value - 1) * share : value * share;
+    stacks = 1;
+  }
   if (type === "multiplicative_multiplier") {
     stats[stat] = (stats[stat] ?? 1) * Math.pow(value, stacks);
   } else {
@@ -935,24 +1247,47 @@ const landsOnEnemy = buff =>
 // Adds up the build's stats while holding a weapon (null for either).
 // useSwitches also counts the buffs that come and go, as set on the Build page.
 // What lands on the enemy ends up in stats.onEnemy.
-function totalStats(slot, useSwitches) {
+// moment is a point in time after using your ability, see ability.js. It takes the place of the ability's own switches.
+function totalStats(slot, useSwitches, moment = null, enemyTags = []) {
   const stats = {};
   const onEnemy = {};
 
   for (const source of buffSources()) {
     if (source.w && slot && source.w !== slot) continue;
+    const kept = moment && source.src.startsWith("t:") ? keptSwitches(source.src.slice(2)) : null;
     for (const buff of source.b) {
+      if (kept && !isAlwaysOn(buff) && !kept.includes(buff.s)) continue;
       let stacks = 1;
       if (!isAlwaysOn(buff)) stacks = useSwitches ? build.on[switchKey(source, buff)] || 0 : 0;
       if (stacks) addBuff(landsOnEnemy(buff) ? onEnemy : stats, buff, stacks);
     }
   }
 
+  if (moment) addAbilityBonuses(stats, onEnemy, moment, enemyTags);
   addHavocPenalties(stats);
   addMaelstromBonuses(stats);
   addEventBonuses(stats);
+  addWoundResistance(stats);
   stats.onEnemy = onEnemy;
   return stats;
+}
+
+// From scripts/settings/difficulty/player_difficulty_settings.lua, by challenge. Havoc cuts your health, not your wounds.
+const BASE_WOUNDS = [4, 3, 3, 2, 2];
+const OGRYN_WOUNDS = [5, 4, 4, 3, 3];
+
+function maxWounds(stats) {
+  const wounds = build.cls === "ogryn" ? OGRYN_WOUNDS : BASE_WOUNDS;
+  const base = wounds[Math.min(wounds.length, currentDifficulty().ch) - 1];
+  return Math.max(1, base + (stats.extra_max_amount_of_wounds || 0));
+}
+
+// Blessed Constitution: 2.5% damage resistance for each wound you have, counting its own.
+const RESISTANCE_PER_WOUND = 0.025;
+
+function addWoundResistance(stats) {
+  if (!hasTalent("dauntless_passive_wound_bonus")) return;
+  stats.damage_taken_multiplier = (stats.damage_taken_multiplier ?? 1) * (1 - RESISTANCE_PER_WOUND * maxWounds(stats));
 }
 
 function addHavocPenalties(stats) {
@@ -980,6 +1315,177 @@ function addMaelstromBonuses(stats) {
 // Most stats are multipliers that start at 1.
 const multiplier = (stats, name) => stats[name] ?? 1;
 const bonus = (stats, name) => (stats[name] ?? 1) - 1;
+
+/* ===== logic/ability.js ===== */
+// "Ability active" on the Damage I deal page: what using your ability does to your weapon hits.
+//
+// first: only the hit that ends it, like the one out of Shroudfield. after: everything but that hit.
+// from and until are seconds since you used it. The bonuses are written at full strength.
+// keep: stats that still go by the switches on the Build tab, because you have to earn them with kills.
+
+const during = (until, ...buffs) => ({ until, buffs });
+const firstHit = (...buffs) => ({ first: true, buffs });
+const afterFirstHit = (until, ...buffs) => ({ after: true, until, buffs });
+
+// A bonus that grows for as long as the ability runs, in five steps.
+const growing = (seconds, until, ...buffs) =>
+  [1, 2, 3, 4, 5].map(step => ({
+    from: (seconds * step) / 5,
+    until,
+    growth: { step, seconds, buffs },
+    buffs: buffs.map(buff => ({ ...buff, v: buff.v / 5 })),
+  }));
+
+const isExecutioner = () => hasTalent("veteran_combat_ability_ogryn_outlines");
+const leavesStealth = () => hasTalent("zealot_stealth");
+
+const ABILITY_BONUSES = {
+  // Veteran. Infiltrate's 30% starts with the stealth and stays for 8 seconds after it.
+  veteran_combat_ability_stance: () => [
+    during(6, adds("ranged_damage", 0.15), adds("ranged_weakspot_damage", 0.15)),
+  ],
+  veteran_combat_ability_elite_and_special_outlines: () => [
+    during(isExecutioner() ? 9 : 6, adds("ranged_damage", 0.25), adds("ranged_weakspot_damage", 0.25)),
+  ],
+  veteran_invisibility_on_combat_ability: () => [during(8, adds("damage", 0.3))],
+  veteran_increased_weakspot_power_after_combat_ability: () => [during(10, adds("weakspot_power_level_modifier", 0.2))],
+  veteran_increased_close_damage_after_combat_ability: () => [during(10, adds("damage_near", 0.15))],
+
+  // Zealot. Shroudfield ends with the first hit.
+  zealot_dash: () => [firstHit(adds("melee_damage", 0.25), flatBonus("melee_critical_strike_chance", 1))],
+  zealot_attack_speed_post_ability: () => [
+    firstHit(
+      adds("melee_damage", 0.25),
+      flatBonus("melee_critical_strike_chance", 1),
+      adds("melee_rending_multiplier", 1),
+    ),
+    during(10, adds("attack_speed", 0.2)),
+  ],
+  zealot_stealth: () => [
+    firstHit(
+      flatBonus("critical_strike_chance", 1),
+      adds("finesse_modifier_bonus", 1.5),
+      adds("backstab_damage", 1.5),
+      adds("flanking_damage", 1.5),
+      adds("melee_rending_multiplier", 1),
+    ),
+  ],
+  zealot_increased_duration: () => [afterFirstHit(5, adds("backstab_damage", 0.5))],
+  zealot_channel_grants_damage: () => [during(10, adds("damage", 0.3))],
+  zealot_resist_death_ability: () => {
+    const buffs = [adds("attack_speed", 0.1), adds("damage", 0.1)];
+    return [leavesStealth() ? afterFirstHit(4, ...buffs) : during(4, ...buffs)];
+  },
+  zealot_resist_death_fire: () => {
+    if (!hasTalent("zealot_resist_death_ability")) return [];
+    const buffs = [flatBonus("burn_on_melee_hit", 3), flatBonus("burn_on_ranged_hit", 1)];
+    return [leavesStealth() ? afterFirstHit(4, ...buffs) : during(4, ...buffs)];
+  },
+
+  // Psyker
+  psyker_combat_ability_stance: () => [
+    during(null, adds("damage", 0.1), flatBonus("critical_strike_chance", 0.2), adds("weakspot_damage", 0.1)),
+    ...growing(30, null, adds("damage", 0.3)),
+  ],
+  psyker_overcharge_weakspot_kill_bonuses: () => growing(30, null, adds("finesse_modifier_bonus", 0.3)),
+  psyker_discharge_damage_debuff: () => [during(8, multiplies("damage_taken_multiplier", 1.1))],
+
+  // Ogryn
+  ogryn_charge: () => [during(5, adds("melee_attack_speed", 0.25))],
+  ogryn_longer_charge: () => [during(5, adds("melee_attack_speed", 0.25))],
+  ogryn_special_ammo: () => [during(12, adds("ranged_attack_speed", 0.25), adds("damage_near", 0.15))],
+  ogryn_special_ammo_armor_pen: () => [
+    during(12, adds("ranged_damage", 0.15), adds("ranged_rending_multiplier", 0.15)),
+  ],
+  ogryn_special_ammo_fire_shots: () => [during(12, flatBonus("burn_on_ranged_hit", 4))],
+  ogryn_taunt_damage_taken_increase: () => [during(15, multiplies("damage_taken_multiplier", 1.2))],
+
+  // Arbitrator
+  adamant_area_buff_drone: () => [during(20, multiplies("damage_taken_multiplier", 1.15))],
+  adamant_area_buff_drone_improved: () => [during(20, multiplies("damage_taken_multiplier", 1.15))],
+  adamant_drone_buff_talent: () => [during(20, adds("attack_speed", 0.1))],
+  adamant_charge: () => [during(6, adds("damage", 0.25))],
+  adamant_stance: () => [during(10, adds("power_level_modifier", 0.2))],
+
+  // Hive Scum. Hits keep Rampage going, so it's counted for 20 seconds.
+  broker_ability_punk_rage: () => [
+    during(20, adds("melee_power_level_modifier", 0.35), adds("melee_attack_speed", 0.2)),
+  ],
+  broker_ability_punk_rage_sub_1: () => [during(20, adds("melee_heavy_rending_multiplier", 0.25))],
+  broker_ability_punk_rage_sub_2: () => [
+    during(20, adds("max_hit_mass_attack_modifier", 0.5)),
+    ...growing(10, 20, adds("melee_power_level_modifier", 0.25)),
+  ],
+  broker_ability_focus_sub_2: () => [{ ...during(10, adds("ranged_rending_multiplier", 0.15)), keep: ["ranged_damage"] }],
+
+  // Skitarius. Counted as if you spent every charge. Advanced Combat Doctrines lasts as long as your charge does.
+  cryptic_discharge: () => [{ ...afterFirstHit(15, flatBonus("electrocutes", 1)) }],
+  cryptic_discharge_attack_speed_increase: () => [during(15, adds("attack_speed", 0.2))],
+  cryptic_precision_stance_fire_rate_increased: () => [
+    during(null, adds("ranged_attack_speed", 0.15)),
+    { from: 4, until: null, buffs: [adds("ranged_attack_speed", 0.15)] },
+  ],
+  cryptic_precision_stance_crit_cleave: () => [
+    during(null, flatBonus("ranged_critical_strike_chance", 0.15)),
+    { from: 4, until: null, buffs: [flatBonus("ranged_critical_strike_chance", 0.15)] },
+  ],
+  cryptic_damage_on_ability: () => [during(10, adds("damage", 0.15))],
+  cryptic_redline_strength: () => [during(10, adds("power_level_modifier", 0.2))],
+  // The Chordclaw's bonuses are for its own strike, not your weapon.
+  cryptic_chordclaw: () => [],
+
+  // Sister
+  dauntless_passive_aoe_push_and_attack_speed_on_resource_consumption: () => [during(6, adds("attack_speed", 0.1))],
+  dauntless_passive_strength_on_ability_used: () => [during(10, adds("power_level_modifier", 0.1))],
+  dauntless_passive_ally_ranged_on_ability: () => [during(10, adds("damage", 0.15))],
+  dauntless_passive_ranged_holy_debuff: () => [during(8, flatBonus("sanctification_on_ranged_hit", 4))],
+  dauntless_ability_prayer_holy: () => [during(10, flatBonus("sanctification_on_any_hit", 2))],
+  dauntless_ability_banner_vs_monsters: () => [
+    { ...during(30, multiplies("damage_taken_multiplier", 1.3)), only: /^(monster|captain|cultist_captain)$/ },
+  ],
+};
+
+const ownTalents = () => [...builtInTalents(), ...takenTalents()];
+
+// The abilities on the build. Sisters can carry more than one.
+const abilitiesOnBuild = () =>
+  ownTalents().filter(talent => /^ability(_choice)?$/.test(talent.ty) || talent.until_you_take === "ability");
+
+// Everything your ability gives: [{ talent, first, after, from, until, buffs }].
+function abilityBonuses() {
+  if (!abilitiesOnBuild().length) return [];
+  return ownTalents().flatMap(talent =>
+    (ABILITY_BONUSES[talent.t]?.() || []).map(bonus => ({ from: 0, until: null, ...bonus, talent })),
+  );
+}
+
+const keptSwitches = talent => ABILITY_BONUSES[talent]?.().flatMap(bonus => bonus.keep || []);
+
+// moment is { first, time }, or { peak: true } for everything that keeps running, at its best.
+function isRunning(bonus, moment, tags) {
+  if (bonus.only && !(tags || []).some(tag => bonus.only.test(tag))) return false;
+  if (moment.peak) return !bonus.first;
+  if (bonus.first) return !!moment.first;
+  if (bonus.after && moment.first) return false;
+  return moment.time >= bonus.from && (bonus.until == null || moment.time < bonus.until);
+}
+
+function addAbilityBonuses(stats, onEnemy, moment, tags) {
+  for (const bonus of abilityBonuses()) {
+    if (!isRunning(bonus, moment, tags)) continue;
+    for (const buff of bonus.buffs) addBuff(landsOnEnemy(buff) ? onEnemy : stats, buff, 1);
+  }
+}
+
+// The stretches of a fight where your ability's bonuses stay the same.
+function abilityMoments() {
+  const bonuses = abilityBonuses();
+  const changes = [...new Set(bonuses.flatMap(({ from, until }) => [from, until]).filter(Number))].sort((a, b) => a - b);
+  const starts = [0, ...changes];
+  const moments = starts.map((time, index) => ({ time, until: starts[index + 1] ?? Infinity }));
+  const isFirstDifferent = bonuses.some(bonus => bonus.first || bonus.after);
+  return isFirstDifferent ? [{ first: true, time: 0 }, ...moments] : moments;
+}
 
 /* ===== logic/damage.js ===== */
 // The game's damage formula for one hit.
@@ -1034,6 +1540,7 @@ function hitDamage(profile, targetIndex, armour, stats, hit = {}) {
     melee: !hit.ranged && !hit.explosion && !hit.tick,
     firstTarget: targetIndex === 1,
     special: !!profile.sp,
+    warp: asList(profile.sb).includes("warp_damage"),
     countsAsRanged: !!hit.ranged || !!profile.car,
   };
   attack.heavy = attack.melee && profile.st === "heavy";
@@ -1156,6 +1663,7 @@ function enemyBonuses(stats, onEnemy, attack, hit, tags) {
   if (hit.busy) add("damage_vs_nonthreat");
 
   if (hit.stagger >= 1) {
+    add("stagger_count_damage"); // counted as staggered once
     add("damage_vs_staggered");
     total += bonus(onEnemy, "damage_vs_staggered");
   }
@@ -1183,6 +1691,7 @@ function totalRending(stats, onEnemy, attack, hit) {
   if (attack.melee) add("melee_rending_multiplier");
   if (attack.heavy) add("melee_heavy_rending_multiplier");
   if (attack.countsAsRanged) add("ranged_rending_multiplier");
+  if (attack.warp) add("warp_attacks_rending_multiplier");
   if (hit.crit) add("critical_strike_rending_multiplier");
   if (hit.crit && attack.countsAsRanged) add("ranged_critical_strike_rending_multiplier");
   if (hit.elec) add("rending_vs_electrocuted_multiplier");
@@ -1665,7 +2174,7 @@ function swingResult(weapon, attack, swing, stats, armour, hit = {}, crowd = 1, 
   let targets = isBlast(attack.kind) ? crowd : Math.min(crowd, cleave);
   if (lightning) targets = Math.min(crowd, 1 + lightning.jumps);
   const chance = critChance(stats, weapon, attackCrit);
-  const crit = attack.kind === "beam" ? beamCritShare(chance) : chance;
+  const crit = hit.critShare ?? (attack.kind === "beam" ? beamCritShare(chance) : chance);
 
   const most = hit.enemyHealth || Infinity; // damage past this is wasted
   const details = { ...hit, ranged: swing.isThrown || attack.ranged, explosion: attack.explosion };
@@ -2109,6 +2618,195 @@ function playCombo(weapon, steps, { enemy, health, armour, stats, hitOn, stagger
   return { results, total, time, staggered: Math.max(0, staggered - overrun) };
 }
 
+/* ===== logic/uptime.js ===== */
+// How often a blessing is really running, so the cheat sheet doesn't treat every bonus as always on.
+//
+// Most blessings are set off by something (a hit, a kill, a dodge) and last a few seconds. How often that thing
+// happens depends on the weapon, so each one is worked out from its own trigger, timer and stack limit.
+// The numbers below are this calculator's own guesses at a good player in a normal fight. Every weapon gets the same ones.
+
+const USUAL = {
+  headshots: 0.6, // on one tough enemy. Hordes use half.
+  hordeHeadshots: 0.5,
+  parries: 0.3, // of the attacks you could parry
+  specialReady: 0.75, // openings where your special is already powered up
+  swinging: { horde: 0.85, tough: 0.7 }, // the rest is dodging, blocking and moving
+  staggered: { Flak: 0.5, Maniac: 0.5, Carapace: 0.25 },
+  crowdAroundTough: 0.15, // swings at a tough enemy that also hit two others
+  chainKept: 0.9, // chance that nothing breaks your chain before the next hit
+  buildUp: { boss: 0.95, tough: 0.7 }, // brittleness, bleed and burn start from nothing on every new enemy
+};
+
+// Seconds between each of these.
+const EVERY = { dodge: 5, block: 6, push: 6, special: 6, killNearTough: 4, eliteKill: 8, eliteKillInHorde: 15 };
+
+// Blessings whose trigger isn't in the data. A number, or a function of the fight.
+const SHARES = {
+  // Only hits on staggered enemies add stacks, and they last 5 seconds.
+  Skullcrusher: fight => (1 - Math.exp(-fight.hitsPerSecond * fight.staggered * 5)) * buildUpShare(fight),
+  Thrust: fight => fight.heavies / 3, // only the first stage: charging longer costs more swings than it's worth
+  Sunder: fight => (fight.isPowered ? 1 : 0),
+  "Offensive Defence": 0.2,
+  "Shield Warfare": 0.3,
+  "Deadly Frequencies": fight => Math.max(0.4, Math.min(1, 2 * fight.specials)),
+  Tenderiser: fight => Math.max(0.4, Math.min(1, 2 * fight.specials)),
+  "Relentless Strikes": fight => (fight.isHorde ? 0.1 : null), // needs the same enemy
+  "Opening Salvo": 0.25,
+  "Sustained Fire": 0.6,
+  "Punishing Salvo": 0.6,
+  "Both Barrels": 0.5,
+  Quickflame: 0.7,
+  Surgical: 0.3,
+  "Pinpointing target": 0.4,
+  "Run 'n' Gun": 0.2,
+  "Concentrated Fire": fight => averageStacksHeld(fight.heads, 5) / 5,
+  Headhunter: 0.4,
+  Scattershot: fight => (fight.isHorde ? 0.5 : 0.2),
+  "Full Bore": fight => (fight.isHorde ? 0.3 : 0.6),
+  "Perfect Strike": 1, // already only counts on crits
+  // These need your other weapon, or a special you'd stop shooting for.
+  Disruptive: 0.25,
+  Expansive: 0.25,
+  "Punishing Fire": 0.25,
+  "Point Blank": 0.25,
+  "Explosive Offensive": 0.25,
+};
+
+// If each stack has this chance of still being there when the next one comes, how many you hold on average.
+function averageStacksHeld(chance, most) {
+  let total = 0;
+  for (let stack = 1; stack <= most; stack++) total += chance ** stack;
+  return total;
+}
+
+const fightCache = new WeakMap();
+
+// What the fight looks like with this attack: how fast it hits, what it hits, and how often it kills.
+function fightOf(weapon, attack, rival) {
+  if (!fightCache.has(attack)) fightCache.set(attack, new WeakMap());
+  const byRival = fightCache.get(attack);
+  const { crit } = currentClass().base;
+  if (byRival.get(rival)?.classCrit !== crit) {
+    byRival.set(rival, { ...readFight(weapon, attack, rival), classCrit: crit, shares: new Map() });
+  }
+  return byRival.get(rival);
+}
+
+function readFight(weapon, attack, rival) {
+  const { swings } = attack;
+  const shareOf = test => swings.filter(test).length / swings.length;
+  const isHorde = rival.crowd > 1;
+  const seconds = swings.reduce((total, swing) => total + (swing.time || 0), 0) / swings.length || 1;
+  const swinging = USUAL.swinging[isHorde ? "horde" : "tough"];
+  const targets = Math.min(rival.crowd, enemiesHit(swings[0].profile, {}, isHorde ? rival.mass : 1, weapon));
+
+  const fight = {
+    isHorde,
+    isBoss: rival.armour === UNYIELDING,
+    isMelee: weapon.slot === "melee",
+    isPowered: !!attack.isPowered,
+    hitsPerSecond: swinging / seconds,
+    seconds,
+    heads: isHorde ? USUAL.hordeHeadshots : USUAL.headshots,
+    crits: swings.reduce((total, swing) => total + critChance({}, weapon, swing.critChance), 0) / swings.length,
+    heavies: shareOf(swing => swing.profile.st === "heavy"),
+    specials: shareOf(swing => /special/.test(swing.action)),
+    pushes: /push/i.test(attack.label || ""),
+    staggered: USUAL.staggered[rival.name] || 0,
+    multiHits: isHorde ? (targets >= 3 ? 1 : 0) : targets >= 3 ? USUAL.crowdAroundTough : 0,
+    oneShots: 0.5,
+    killsPerSecond: 1 / EVERY.killNearTough,
+  };
+  if (isHorde) {
+    // Perks and blessings make it hit about half again as hard as it does bare.
+    const hit = { versusEnemy: true, tags: rival.tags, ranged: attack.ranged, explosion: attack.explosion };
+    const damage = 1.5 * hitDamage(swings[0].profile, 1, rival.armour, {}, hit) * (swings[0].hits || 1);
+    const killed = Math.min(1, damage / rival.health);
+    fight.killsPerSecond = fight.hitsPerSecond * targets * killed;
+    fight.oneShots = killed >= 1 ? 1 : killed / 2;
+  }
+  return fight;
+}
+
+// How many times a second a blessing gets set off.
+function triggersPerSecond({ events, checks }, fight) {
+  const has = name => checks.includes(name);
+  if (events.includes("on_successful_dodge")) return 1 / EVERY.dodge;
+  if (events.includes("on_block") || events.includes("on_perfect_block")) return 1 / EVERY.block;
+  if (events.includes("on_push_finish")) return fight.pushes ? fight.hitsPerSecond / 2 : 1 / EVERY.push;
+
+  const isSpecial = checks.some(name => /special/.test(name) && !/elite/.test(name));
+  const heads = checks.some(name => /on_weakspot/.test(name)) ? fight.heads : 1;
+  const crits = checks.some(name => /crit/.test(name)) || events.includes("on_critical_strike") ? fight.crits : 1;
+
+  if (events.includes("on_kill")) {
+    if (has("on_elite_or_special_kill")) return 1 / (fight.isHorde ? EVERY.eliteKillInHorde : EVERY.eliteKill);
+    const oneShots = has("on_one_hit_kill") ? fight.oneShots : 1;
+    const close = has("on_ranged_close_kill") ? 0.5 : 1;
+    const special = isSpecial ? Math.max(fight.specials, 0.15) : 1;
+    const otherWeapon = !fight.isMelee && has("on_melee_kill") ? 0.25 : 1;
+    return fight.killsPerSecond * heads * crits * oneShots * close * special * otherWeapon;
+  }
+  if (isSpecial) return Math.max(fight.hitsPerSecond * (fight.isPowered ? 1 : fight.specials), 1 / EVERY.special);
+
+  const many = has("on_multiple_melee_hit") ? fight.multiHits : 1;
+  const staggering = has("on_staggering_hit") || has("on_stagger_hit") ? 0.5 : 1;
+  return fight.hitsPerSecond * heads * crits * many * staggering;
+}
+
+const TRIGGERS = /^on_(hit|kill|sweep_finish|shoot|critical_strike|successful_dodge|block|perfect_block|push_finish|explosion_hit)$/;
+
+// The share of its full bonus a blessing gives on average, from 0 to 1.
+function shareOfBonus(upgrade, buff, fight) {
+  if (buff.k === "on") return 1;
+  const special = SHARES[upgrade.name];
+  const known = typeof special === "function" ? special(fight) : special;
+  if (known != null) return known;
+
+  const events = upgrade.trigger.events.filter(name => TRIGGERS.test(name));
+  const { lasts } = upgrade.trigger;
+  // Heat, peril, stamina and how much of the clip is gone are somewhere in the middle most of the time.
+  if (!events.length || !lasts) return 0.5;
+
+  let perSecond = triggersPerSecond({ events, checks: upgrade.trigger.checks }, fight);
+  if (upgrade.trigger.hitsPerStack) perSecond /= upgrade.trigger.hitsPerStack;
+  let chance = 1 - Math.exp(-perSecond * lasts);
+  if (upgrade.trigger.isChain) chance *= USUAL.chainKept;
+  const most = buff.m || 1;
+  return averageStacksHeld(chance, most) / most;
+}
+
+const NEEDS_STAGGER = /_vs_staggered|stagger_count/;
+
+function upgradeShare(upgrade, buff, fight) {
+  if (!fight.shares.has(buff)) {
+    const share = Math.max(0, Math.min(1, shareOfBonus(upgrade, buff, fight)));
+    fight.shares.set(buff, NEEDS_STAGGER.test(buff.s) ? share * fight.staggered : share);
+  }
+  return fight.shares.get(buff);
+}
+
+const buildUpShare = fight => USUAL.buildUp[fight.isBoss ? "boss" : "tough"];
+
+// Brittleness lasts 5 seconds and has to be put on every new enemy.
+function brittlenessShare(upgrade, fight) {
+  const { text } = upgrade;
+  let perSecond = fight.hitsPerSecond;
+  if (/special|energised|secondary mode/i.test(text)) {
+    perSecond = Math.max(perSecond * (fight.isPowered ? 1 : fight.specials), 1 / EVERY.special);
+  } else if (/weak ?spot/i.test(text)) {
+    perSecond *= fight.heads;
+  }
+  return (1 - Math.exp(-perSecond * 5)) * buildUpShare(fight);
+}
+
+// Blessings that make your next attack a sure crit: the share of your attacks that get it.
+function sureCrits(upgrade, fight) {
+  if (/^Warp Slice$/.test(upgrade.name)) return fight.isPowered ? Math.min(1, fight.seconds / 15) : 0;
+  if (!/\+100% Critical Chance (on your next|\(Next)/i.test(upgrade.text)) return 0;
+  return Math.min(1, triggersPerSecond(upgrade.trigger, fight) / fight.hitsPerSecond);
+}
+
 /* ===== logic/peak.js ===== */
 // How good a weapon gets when you build it for one armour type:
 // its best attack, best two perks and best two blessings, with every bonus running.
@@ -2193,12 +2891,24 @@ function upgradeOf(option) {
 
 function readUpgrade(option) {
   const text = gameText(option.ds).replace(/<[^>]*>/g, "");
-  // Bonuses that build up and then reset are on for about half their stacks.
-  const resets = /until your next|discharges|resets on reload/i.test(text);
-  const buffs = option.b.map(buff => ({ ...buff, stacks: Math.ceil((buff.m || 1) * (resets ? 0.5 : 1)) }));
+  const buffs = [...option.b];
+  // Skullcrusher puts this on the enemy, 4 stacks a hit and 8 at most.
+  if (/Stack\(s\) of \+10% Damage if already Staggered/i.test(text)) {
+    buffs.push({ s: "damage_vs_staggered", v: 0.1, m: 8, k: "stack", tb: true, ty: "additive_multiplier" });
+  }
+  const effects = asList(option.h);
+  const trigger = {
+    events: effects.flatMap(effect => (effect.ev || []).map(event => event.n)),
+    checks: effects.flatMap(effect => effect.ck || []),
+    lasts: Math.max(0, ...effects.map(effect => effect.dur || effect.cdur || 0), ...buffs.map(buff => buff.d || 0)),
+    isChain: /chain|continuous/i.test(text),
+    hitsPerStack: Number(text.match(/for every (\d+) Single Target Hits/i)?.[1]) || 0,
+  };
   const firstAttack = text.match(/\+(\d+)% Strength on your First Attack every ([\d.]+) seconds/i);
   return {
     name: (option.n || option.ds).replace(/\{#.*?\}/g, ""),
+    text,
+    trigger,
     buffs,
     brittleness: brittlenessFrom(text),
     ticks: ticksFrom(text),
@@ -2211,15 +2921,49 @@ function readUpgrade(option) {
 
 /* ---- Trying builds ---- */
 
+// Free kills need a hit that kills outright, so an average bonus can fall just short of a kill you'd often get.
+// For those, each blessing is either fully on or off, weighted by how often that happens.
 function damageWith(weapon, attack, rival, upgrades) {
+  if (rival.crowd === 1 || !upgrades.some(upgrade => upgrade.freeKills)) {
+    return damageAt(weapon, attack, rival, upgrades);
+  }
+  const fight = fightOf(weapon, attack, rival);
+  let cases = [{ chance: 1, switched: new Map() }];
+  for (const upgrade of upgrades) {
+    const share = Math.max(0, ...upgrade.buffs.filter(isSometimesOn).map(buff => upgradeShare(upgrade, buff, fight)));
+    if (!share || share === 1) continue;
+    cases = cases.flatMap(({ chance, switched }) => [
+      { chance: chance * share, switched: new Map([...switched, [upgrade, 1]]) },
+      { chance: chance * (1 - share), switched: new Map([...switched, [upgrade, 0]]) },
+    ]);
+  }
+  return cases.reduce(
+    (total, { chance, switched }) => total + chance * damageAt(weapon, attack, rival, upgrades, switched),
+    0,
+  );
+}
+
+const isSometimesOn = buff => buff.k !== "on";
+
+function damageAt(weapon, attack, rival, upgrades, switched) {
   const stats = { onEnemy: {} };
-  for (const { buffs } of upgrades) {
-    for (const buff of buffs) addBuff(landsOnEnemy(buff) ? stats.onEnemy : stats, buff, buff.stacks);
+  const fight = fightOf(weapon, attack, rival);
+  for (const upgrade of upgrades) {
+    for (const buff of upgrade.buffs) {
+      const forced = isSometimesOn(buff) ? switched?.get(upgrade) : undefined;
+      const stacks = (buff.m || 1) * (forced ?? upgradeShare(upgrade, buff, fight));
+      if (stacks) addBuff(landsOnEnemy(buff) ? stats.onEnemy : stats, buff, stacks);
+    }
+    const crits = sureCrits(upgrade, fight);
+    if (crits) stats.critical_strike_chance = (stats.critical_strike_chance || 0) + crits;
   }
   for (const buff of weapon.blessed || []) addBuff(stats, buff, 1);
   const { swings } = attack;
   const averageSwing = swings.reduce((total, swing) => total + (swing.time || 0), 0) / swings.length;
-  const brittleness = Math.max(0, ...upgrades.map(upgrade => upgrade.brittleness));
+  const brittleness = Math.max(
+    0,
+    ...upgrades.map(upgrade => upgrade.brittleness && upgrade.brittleness * brittlenessShare(upgrade, fight)),
+  );
   if (brittleness) stats.onEnemy.rending_multiplier = (stats.onEnemy.rending_multiplier ?? 1) + brittleness;
   for (const { firstAttack } of upgrades) {
     if (!firstAttack) continue;
@@ -2259,18 +3003,18 @@ function damageWith(weapon, attack, rival, upgrades) {
       // If only crits put it on, it runs out between them.
       const critGap = averageSwing / attackSpeed(stats, weapon) / critChance(stats, weapon, swings[0].critChance);
       const uptime = onCrit ? Math.min(1, tick.dur / critGap) : 1;
-      damage += (enemies * uptime * tickDamage(tick, stacks, rival.armour, stats, hit)) / tick.every;
+      damage += (enemies * uptime * buildUpShare(fight) * tickDamage(tick, stacks, rival.armour, stats, hit)) / tick.every;
     }
     return damage;
   };
 
   if (weapon.slot === "melee" && rival.crowd === 1) {
-    return damageInOpenings(weapon, attack, stats, rival, hit) + tickDamagePerSecond(1);
+    return damageInOpenings(weapon, attack, stats, rival, hit, fight.heads) + tickDamagePerSecond(1);
   }
 
   const damageOn = target => damagePerSecond(weapon, attack, stats, rival.armour, target, rival.crowd, mass) || 0;
-  let damage = damageOn(hit);
-  if (rival.crowd > 1) damage = (damage + damageOn({ ...hit, weakspot: false, freeKills: 0 })) / 2;
+  const offHead = damageOn({ ...hit, weakspot: false, freeKills: 0 });
+  let damage = fight.heads * damageOn(hit) + (1 - fight.heads) * offHead;
   if (rival.crowd > 1 && poison && attack.ranged)
     damage = poisonedDamage(weapon, attack, stats, rival, poisonTick, damage);
   if (attack.isCharged) damage = damageWithMaceBlasts(weapon, attack, stats, rival, damage);
@@ -2363,10 +3107,14 @@ function openWithThrow(weapon, combo, rival) {
 /* ---- Openings ---- */
 
 // Average damage per second over every opening an enemy with this armour gives you.
-function damageInOpenings(weapon, attack, stats, rival, hit) {
+function damageInOpenings(weapon, attack, stats, rival, hit, heads = 1) {
   const amounts = new Map();
+  const offHead = { ...hit, weakspot: false };
   const damageOf = swing => {
-    if (!amounts.has(swing)) amounts.set(swing, swingResult(weapon, attack, swing, stats, rival.armour, hit).damage);
+    if (!amounts.has(swing)) {
+      const damageTo = target => swingResult(weapon, attack, swing, stats, rival.armour, target).damage;
+      amounts.set(swing, heads * damageTo(hit) + (heads < 1 ? (1 - heads) * damageTo(offHead) : 0));
+    }
     return amounts.get(swing);
   };
 
@@ -2377,7 +3125,9 @@ function damageInOpenings(weapon, attack, stats, rival, hit) {
   const longest = Math.max(...openings.map(opening => opening.seconds));
   const opened = opener && [opener, ...fromTheTop];
   const hits = hitsInTime(weapon, stats, opened || fromTheTop, swings, longest);
-  const plainHits = weapon.specialCooldown && hitsInTime(weapon, stats, fromTheTop, swings, longest);
+  // You won't parry everything, or always have your special powered up in time.
+  const usual = opener?.isRiposte ? (view.perfectParries ? 1 : USUAL.parries) : opener?.isPowered ? USUAL.specialReady : 1;
+  const plainHits = (weapon.specialCooldown || usual < 1) && hitsInTime(weapon, stats, fromTheTop, swings, longest);
 
   const damageBy = (landed, seconds) =>
     landed.filter(({ freeAt }) => freeAt <= seconds).reduce((total, { swing }) => total + damageOf(swing), 0);
@@ -2388,7 +3138,7 @@ function damageInOpenings(weapon, attack, stats, rival, hit) {
     let damage = damageBy(hits, seconds);
     if (plainHits) {
       // You get an opening every second attack, which can be sooner than the special is back.
-      const ready = Math.min(1, (2 * seconds) / weapon.specialCooldown);
+      const ready = usual * (weapon.specialCooldown ? Math.min(1, (2 * seconds) / weapon.specialCooldown) : 1);
       damage = ready * damage + (1 - ready) * damageBy(plainHits, seconds);
     }
     total += (weight * damage) / seconds;
@@ -2420,7 +3170,7 @@ function openWithSpecial(weapon, combo) {
   const input = combo.input.replace("_attack", "");
   const first = special && comboStep(weapon, special.state, input);
   if (!special?.step.powersUp || !first?.step.isPowered) return null;
-  const opener = { ...poweredSwing(weapon, first.step), time: first.step.windup + first.step.after };
+  const opener = { ...poweredSwing(weapon, first.step), isPowered: true, time: first.step.windup + first.step.after };
   const label = `${combo.label}, powered first hit`;
   const rest = extraCombo(weapon, label, [input], first.state);
   return rest && { ...combo, ...rest, opener, isPowered: true, after: first.state };
@@ -2431,7 +3181,7 @@ function ownFire(weapon) {
   const tick = GAME.ticks.find(
     option => option.id === (weapon.id.startsWith("forcestaff") ? "warp_fire" : "flamer_assault"),
   );
-  return { tick, stacks: tick.m };
+  return { tick, stacks: FLAMES[weapon.id]?.most ?? tick.m };
 }
 
 // Parrying swords: parry the attack instead of dodging it, and the opening starts with the riposte.
@@ -2442,6 +3192,7 @@ function openWithRiposte(weapon, combo) {
   const name = build.cls === "psyker" && weapon.acts[psykerName] ? psykerName : parry.c.parry[0];
   const riposte = weapon.acts[name];
   const opener = {
+    isRiposte: true,
     action: name,
     profile: riposte.p[0],
     critChance: riposte.cc || 0,
@@ -2460,7 +3211,6 @@ const EXTRA_COMBOS = {
   "Special attacks": ["special"],
   "Special, light": ["special", "light"],
   "Special, heavy": ["special", "heavy"],
-  "Push attacks": ["push", "follow"],
 };
 
 // Repeats some inputs until the weapon is back where it was. Returns the part that loops, and the swings before it.
@@ -2619,9 +3369,8 @@ function everyAttack(weapon, attacks, rival) {
       : attacks;
     return [...shots, ...gunMelee(weapon)];
   }
-  // Pushing costs stamina, so you can't do it all the way through a horde.
+  // Pushing costs stamina, so you can only open with it (see findMixes), not do it over and over.
   const extras = Object.entries(EXTRA_COMBOS)
-    .filter(([, inputs]) => rival.crowd === 1 || !inputs.includes("push"))
     .map(([label, inputs]) => extraCombo(weapon, label, inputs));
   extras.push(...bestMixes(weapon, rival));
   const plain = attacks.filter(attack => !attack.isPowered);
@@ -2639,10 +3388,19 @@ function everyAttack(weapon, attacks, rival) {
 
 // Attacks this far behind with no perks or blessings never catch up, so they aren't worth trying everything on.
 const WORTH_TRYING = 0.6;
+const FINALISTS = 3;
 
 const pairsOf = list => list.flatMap((first, index) => list.slice(index + 1).map(second => [first, second]));
 
-// Tries everything alone, then the best few together. Returns { damage, attack, perks, blessings }.
+// How much of a blessing's full bonus got counted, to show next to its name.
+function averageShare(upgrade, fight) {
+  if (upgrade.brittleness) return brittlenessShare(upgrade, fight);
+  const changing = upgrade.buffs.filter(buff => buff.k !== "on" || NEEDS_STAGGER.test(buff.s));
+  const shares = (changing.length ? changing : upgrade.buffs).map(buff => upgradeShare(upgrade, buff, fight));
+  return shares.length ? Math.max(...shares) : null;
+}
+
+// Picks the best perks, the best blessings to go with them, then the perks again to suit those. Returns { damage, attack, perks, blessings }.
 function bestBuildAgainst(weapon, attacks, rival) {
   let best = { damage: 0, perks: [], blessings: [] };
   const bare = everyAttack(weapon, attacks, rival).map(attack => ({
@@ -2650,30 +3408,46 @@ function bestBuildAgainst(weapon, attacks, rival) {
     damage: damageWith(weapon, attack, rival, []),
   }));
   const bestBare = Math.max(...bare.map(({ damage }) => damage));
-  for (const { attack, damage: bareDamage } of bare) {
-    if (bareDamage < bestBare * WORTH_TRYING) continue;
+  const allPerks = perksFor(weapon.slot).map(upgradeOf);
+  const allBlessings = blessingsFor(weapon).map(upgradeOf);
+  const bestPair = (attack, options, others, howMany) => {
     const damageOf = upgrades => damageWith(weapon, attack, rival, upgrades);
-    const bestPair = (options, others) => {
-      const alone = options
-        .map(option => ({ option, damage: damageOf([...others, option]) }))
-        .sort((a, b) => b.damage - a.damage);
-      // Free kills only pay off once something else makes the axe kill in one hit, so always try those.
-      const few = alone.filter(({ option }, index) => index < 4 || option.freeKills).map(({ option }) => option);
-      return pairsOf(few)
-        .map(pair => ({ pair, damage: damageOf([...others, ...pair]) }))
-        .reduce((a, b) => (b.damage > a.damage ? b : a), { pair: few, damage: 0 }).pair;
-    };
-    const perks = bestPair(perksFor(weapon.slot).map(upgradeOf), []);
-    const blessings = bestPair(blessingsFor(weapon).map(upgradeOf), perks);
-    const damage = damageOf([...perks, ...blessings]);
-    if (damage > best.damage) best = { damage, attack, perks, blessings };
+    const alone = options
+      .map(option => ({ option, damage: damageOf([...others, option]) }))
+      .sort((a, b) => b.damage - a.damage);
+    // Free kills only pay off once something else makes the axe kill in one hit, so always try those.
+    const few = alone.filter(({ option }, index) => index < howMany || option.freeKills).map(({ option }) => option);
+    return pairsOf(few)
+      .map(pair => ({ pair, damage: damageOf([...others, ...pair]) }))
+      .reduce((a, b) => (b.damage > a.damage ? b : a), { pair: few, damage: 0 });
+  };
+
+  // A quick look at every attack first. The best perks for an armour hardly change between attacks, so pick those once.
+  const strongest = bare.find(({ damage }) => damage === bestBare)?.attack;
+  if (!strongest) return best;
+  const usualPerks = bestPair(strongest, allPerks, [], 4).pair;
+  const reached = bare
+    .filter(({ damage }) => damage >= bestBare * WORTH_TRYING)
+    .map(({ attack }) => ({ attack, damage: bestPair(attack, allBlessings, usualPerks, 4).damage }))
+    .sort((a, b) => b.damage - a.damage);
+
+  // Then every pair of blessings on the ones that did best, with the perks picked again to suit them.
+  for (const { attack } of reached.slice(0, FINALISTS)) {
+    const firstPerks = attack === strongest ? usualPerks : bestPair(attack, allPerks, [], 4).pair;
+    const blessings = bestPair(attack, allBlessings, firstPerks, Infinity).pair;
+    for (const perks of [firstPerks, bestPair(attack, allPerks, blessings, 4).pair]) {
+      const damage = damageWith(weapon, attack, rival, [...perks, ...blessings]);
+      if (damage > best.damage) best = { damage, attack, perks, blessings };
+    }
   }
+  if (best.attack) best.shares = best.blessings.map(blessing => averageShare(blessing, fightOf(weapon, best.attack, rival)));
   return best;
 }
 
 /* ===== logic/ratings.js ===== */
 // The 1 to 10 weapon scores. These are this calculator's own ranking, not the game's.
 // Each score is the weapon built for exactly that armour (see peak.js), with 80% stats and no talents.
+// Bonuses count for as much of the time as they'd really be running (see uptime.js).
 
 const RATING_NAMES = ["Unarmoured", "Infested", "Flak", "Maniac", "Carapace", "Unyielding", "Mobility"];
 
@@ -2721,7 +3495,7 @@ const areRatingsReady = slot => !!ratingCache[ratingKey(slot)];
 
 function ratingKey(slot) {
   const horde = rivals().map(rival => [rival.mass, rival.health]);
-  return JSON.stringify([slot, currentClass().base.crit, build.cls === "psyker", horde]);
+  return JSON.stringify([slot, currentClass().base.crit, build.cls === "psyker", horde, slot === "melee" && view.perfectParries]);
 }
 
 function rateEveryWeapon(slot) {
@@ -3372,6 +4146,249 @@ function hitsToKill(damage, health, rotten = false) {
   return hits;
 }
 
+/* ===== logic/kills.js ===== */
+// Plays out a fight: every hit rolls your crit chance and adds the bleed, burn or toxin your build gives,
+// and those tick in between until the enemy drops.
+
+const FIGHTS = 200; // how many fights an average is taken over
+const MOST_HITS = 3000;
+
+// Talents that put something on what you hit in melee. critStacks only come from crits.
+const TICK_TALENTS = {
+  veteran_hits_cause_bleed: { id: "bleed", stacks: 2 },
+  zealot_crits_apply_bleed: { id: "bleed", critStacks: 2 },
+  ogryn_heavy_bleeds: { id: "bleed", stacks: 1, heavyStacks: 4 },
+  dauntless_passive_sanctification_melee_hits: { id: "holy", stacks: 2 },
+  dauntless_passive_burn_on_melee_hit: { id: "flamer_assault", stacks: 1, most: 12 },
+  broker_passive_melee_attacks_apply_toxin: { id: "neurotoxin_interval_buff3", critStacks: 1 },
+};
+
+// Sanctification takes 2.5% of the health that's left every second, 200 at most. More stacks only make it last longer.
+const FULL_POWER = 500;
+const EVERY_ARMOUR = ARMOUR_IDS.map(() => 1);
+const holyTarget = { d: FULL_POWER, a: EVERY_ARMOUR, c: EVERY_ARMOUR, fb: [], fn: [], cv: [0, 0.3, 0.6, 0.8, 1], cb: 0, cm: 0 };
+const SANCTIFICATION = {
+  id: "holy",
+  n: "Sanctification",
+  dur: 1,
+  every: 1,
+  m: 20,
+  share: 0.025,
+  most: 200,
+  p: { n: "holy", sb: ["burning_damage"], sg: { kind: "flamer" }, t: [holyTarget] },
+};
+
+// How fast a flame stacks burn, and its limit, on a weapon with its stats at 80%.
+const FLAMES = {
+  flamer_p1_m1: { every: 0.3, most: 17 },
+  flamer_pistol_p1_m1: { every: 0.36, most: 16 },
+  forcestaff_p2_m1: { every: 0.3, most: 17 },
+};
+
+const TICK_IDS = { bleed: "bleed", burn: "flamer_assault", soulblaze: "warp_fire", sanctification: "holy" };
+const TICK_STATES = {
+  bleed: "bleed",
+  flamer_assault: "burn",
+  warp_fire: "burn",
+  phosphor_burn: "burn",
+  holy: "burn",
+  neurotoxin_interval_buff3: "tox",
+  neurotoxin_interval_buff2: "tox",
+};
+const tickById = id => (id === "holy" ? SANCTIFICATION : GAME.ticks.find(tick => tick.id === id));
+
+// The Force Greatsword's limit isn't in its text.
+const tickLimit = (blessing, text, tick) =>
+  Number(text.match(/maximum of (\d+)/i)?.[1]) || (/forcesword_2h/.test(blessing.id) ? 12 : tick.m);
+
+function blessingTicks(blessing, attack, swing, isWeakspot, stats) {
+  const text = gameText(blessing.ds).replace(/<[^>]*>/g, "");
+  const found = text.match(/(\d+) (?:Stack(?:\(s\)|s)? of )?(Bleed|Burn|Soulblaze|Sanctification)\b/i);
+  if (!found || /\(Enemies with/i.test(text)) return null;
+  if (/from Special/i.test(text) && !(attack.isPowered || /special/i.test(swing.action))) return null;
+  if (/non-Weak ?Spot/i.test(text) && isWeakspot) return null;
+  if (/Weakspot Hits inflict/i.test(text) && !isWeakspot) return null;
+  if (/Blessed Blade is active/i.test(text) && !stats.blessed_blade) return null;
+
+  const tick = tickById(TICK_IDS[found[2].toLowerCase()]);
+  const amount = { [/on Critical Hit/i.test(text) ? "critStacks" : "stacks"]: Number(found[1]) };
+  return { tick, most: tickLimit(blessing, text, tick), ...amount };
+}
+
+// What one swing or shot puts on the enemy: [{ tick, stacks, critStacks, most }].
+function ticksFromHit(weapon, attack, swing, stats, hit = {}) {
+  const isWeakspot = !!hit.weakspot;
+  const isMelee = weapon.slot === "melee" || /melee|bash|stab/i.test(attack.kind || "");
+  const sources = [];
+
+  if (isMelee) {
+    for (const { t: talent } of takenTalents()) {
+      const source = TICK_TALENTS[talent];
+      if (!source) continue;
+      const { id, stacks = 0, heavyStacks = stacks, critStacks = 0, most } = source;
+      const tick = tickById(id);
+      sources.push({ tick, stacks: swing.profile.st === "heavy" ? heavyStacks : stacks, critStacks, most: most || tick.m });
+    }
+  }
+  const put = (id, stacks, most) => sources.push({ tick: tickById(id), stacks: stacks || 0, critStacks: 0, most });
+  put("flamer_assault", stats[isMelee ? "burn_on_melee_hit" : "burn_on_ranged_hit"], build.cls === "zealot" ? 12 : 16);
+  put("holy", stats.sanctification_on_any_hit, SANCTIFICATION.m);
+  if (!isMelee && !hit.far && stats.sanctification_on_ranged_hit) {
+    // 1 to 4 stacks, for up to a quarter of the clip in one shot.
+    const share = (weapon.acts[swing.action]?.ammo || 1) / clipSize(weapon, stats);
+    put("holy", Math.round(1 + 3 * Math.min(1, share / 0.25)), 12);
+  }
+
+  if (isMelee === (weapon.slot === "melee")) {
+    const hand = weapon.slot === "melee" ? "m" : "r";
+    for (const id of build[hand].b) {
+      const blessing = blessingsFor(weapon).find(option => option.id === id);
+      const source = blessing && blessingTicks(blessing, attack, swing, isWeakspot, stats);
+      if (source) sources.push({ stacks: 0, critStacks: 0, ...source });
+    }
+    if (weapon.poison) {
+      const { poison } = weapon;
+      const tick = tickById(poison.tick);
+      const stacks = (isPoisonMode(attack) ? poison.specialStacks : poison.stacks) + (isWeakspot ? poison.weakspotStacks : 0);
+      sources.push({ tick, stacks, critStacks: poison.critStacks || 0, most: tick.m });
+    }
+    if (attack.kind === "flame") {
+      const { every, most } = FLAMES[weapon.id] || { every: 0.3, most: 17 };
+      put(ownFire(weapon).tick.id, (swing.time || every) / every, most);
+    }
+    if (/^phosphor/.test(weapon.id)) put("phosphor_burn", 1, 1);
+    if (weapon.charge && !isBlast(attack.kind)) put(weapon.charge.tick, weapon.charge.stacks, weapon.charge.most);
+  }
+  return sources.filter(source => source.stacks || source.critStacks);
+}
+
+// The same rolls every time, so the numbers on the page don't jump around.
+function steadyRandom(seed) {
+  let state = seed;
+  return () => {
+    state = (state * 1664525 + 1013904223) >>> 0;
+    return state / 4294967296;
+  };
+}
+
+// Everything about one attack that stays the same from fight to fight.
+function prepareFight(weapon, attack, stats, armour, hit, bodyArmour = armour) {
+  if (stats.electrocutes) hit = { ...hit, elec: true };
+  const damageCache = new Map();
+  const tickCache = new Map();
+
+  const swings = attack.swings.map(swing => {
+    const chance = critChance(stats, weapon, swing.critChance);
+    const rolls = attack.kind !== "beam" && !swing.sparks && chance > 0 && chance < 1;
+    return { swing, chance, rolls, sources: ticksFromHit(weapon, attack, swing, stats, hit) };
+  });
+
+  const damageOf = (index, isCrit, states) => {
+    const key = [index, isCrit, states].join();
+    if (!damageCache.has(key)) {
+      const { swing, rolls } = swings[index];
+      const details = { ...hit, ...Object.fromEntries(states.map(state => [state, true])) };
+      if (rolls) details.critShare = isCrit ? 1 : 0;
+      damageCache.set(key, swingResult(weapon, attack, swing, stats, armour, details));
+    }
+    return damageCache.get(key);
+  };
+  const tickOf = (tick, stacks, healthLeft) => {
+    if (tick.share) {
+      const power = Math.min(tick.most, healthLeft * tick.share);
+      const atFullPower = tickOf({ ...tick, share: 0, m: 1, even: true }, 1);
+      return (atFullPower * power) / FULL_POWER;
+    }
+    const key = tick.id + stacks;
+    if (!tickCache.has(key)) tickCache.set(key, tickDamage(tick, stacks, bodyArmour, stats, { ...hit, weakspot: false, hitzone: 1 }));
+    return tickCache.get(key);
+  };
+  const timeOf = index => (secondsPerSwing(swings[index].swing, stats) || 1) / attackSpeed(stats, weapon);
+  const lasts = tick => tick.dur * (tick.id !== "bleed" && tick.burns ? multiplier(stats, "burning_duration") : 1);
+  const hasTicks = swings.some(({ sources }) => sources.length);
+  return { swings, damageOf, tickOf, timeOf, lasts, hasTicks };
+}
+
+// Your ability's bonuses run out, so a fight can be a list of stretches: { first, until, fight }. See abilityMoments().
+function fightAt(stretches, hits, time) {
+  if (!Array.isArray(stretches)) return stretches;
+  return stretches.find(({ first, until }) => (first ? hits === 0 : time < until)).fight;
+}
+
+// Runs one fight until the health is gone, or for a set number of hits if health is Infinity.
+function runFight(stretches, random, { health, mostHits, isRotten: rotten, typicalHealth }) {
+  const active = new Map(); // tick id -> { tick, stacks, next, until }
+  let left = health;
+  let ticked = 0;
+  let time = 0;
+  let hits = 0;
+
+  while (hits < mostHits) {
+    const fight = fightAt(stretches, hits, time);
+    const index = hits % fight.swings.length;
+    const { chance, rolls, sources } = fight.swings[index];
+    const states = [...active.keys()].map(id => TICK_STATES[id]).filter(Boolean).sort();
+    const isCrit = random() < chance;
+    const { damage, sawing } = fight.damageOf(index, rolls && isCrit, states);
+    const landsAt = time + fight.timeOf(index) + sawing;
+
+    // Whatever is on the enemy ticks while you wind up.
+    while (active.size) {
+      const next = [...active.values()].reduce((first, effect) => (effect.next < first.next ? effect : first));
+      if (next.next > landsAt) break;
+      const amount = fight.tickOf(next.tick, next.stacks, health === Infinity ? typicalHealth : left);
+      left -= amount;
+      ticked += amount;
+      if (left <= 0) return { hits, time: next.next, ticked };
+      // Once the time runs out it loses a stack with every tick.
+      if (next.next >= next.until - 1e-9) next.stacks--;
+      next.next += next.tick.every;
+      if (next.stacks <= 0) active.delete(next.tick.id);
+    }
+
+    time = landsAt;
+    hits++;
+    left -= rotten ? damage * rottenRate(left / health) : damage;
+    if (left <= 0) return { hits, time, ticked };
+    if (!(damage > 0)) continue; // only hits that hurt put anything on
+
+    for (const { tick, stacks, critStacks, most } of sources) {
+      const added = stacks + (isCrit ? critStacks : 0);
+      if (!added) continue;
+      const effect = active.get(tick.id) || { tick, stacks: 0, next: time + tick.every };
+      effect.stacks = Math.max(effect.stacks, Math.min(most, tick.m, effect.stacks + added));
+      effect.until = time + fight.lasts(tick);
+      active.set(tick.id, effect);
+    }
+  }
+  return { hits, time, ticked, survived: true };
+}
+
+// Average hits and seconds to kill, or null if it never dies.
+function averageKill(stretches, health, isRottenHit = false) {
+  const random = steadyRandom(7);
+  const first = runFight(stretches, random, { health, mostHits: MOST_HITS, isRotten: isRottenHit });
+  if (first.survived) return null;
+  const all = Array.isArray(stretches) ? stretches.map(({ fight }) => fight) : [stretches];
+  const isRandom = all.some(({ swings }) => swings.some(({ rolls }) => rolls));
+  const fights = isRandom ? Math.max(5, Math.min(FIGHTS, Math.ceil(8000 / first.hits))) : 1;
+  let { hits, time } = first;
+  for (let count = 1; count < fights; count++) {
+    const result = runFight(stretches, random, { health, mostHits: MOST_HITS, isRotten: isRottenHit });
+    hits += result.hits;
+    time += result.time;
+  }
+  return { hits: hits / fights, seconds: time / fights };
+}
+
+// How much bleed, burn and toxin add per second if you keep hitting something that never dies.
+// Sanctification depends on the health that's left, so that one goes by half health.
+function ticksPerSecond(fight, health) {
+  if (!fight.hasTicks) return 0;
+  const { ticked, time } = runFight(fight, steadyRandom(7), { health: Infinity, mostHits: 600, typicalHealth: health / 2 });
+  return ticked / time;
+}
+
 /* ===== logic/build-code.js ===== */
 // Packs a build into a short code for sharing and for the /build mod.
 //
@@ -3790,7 +4807,8 @@ function buildPage() {
     ${build.m.id || build.r.id ? "" : startHere()}
     <div class="grid">${pickers.join("")}</div>
     <div class="columns">${results.join("")}</div>
-    ${buffSwitches()}`;
+    ${buffSwitches()}
+    ${breakdownCard()}`;
 }
 
 const startHere = () =>
@@ -4052,7 +5070,7 @@ function teammatesCard() {
       [
         row("<b>Revive, rescue or pull up a teammate</b>", helpTime(REVIVE_SECONDS)),
         row("Cut someone out of a net", helpTime(NET_SECONDS)),
-        row("Extra wounds", stats => whole(stats.extra_max_amount_of_wounds || 0)),
+        row("Max wounds", stats => whole(maxWounds(stats))),
         percentRow("Block cost", "block_cost_multiplier"),
         percentRow("Sprint stamina cost", "sprinting_cost_multiplier"),
         percentRow("All stamina costs", "stamina_cost_multiplier"),
@@ -4098,12 +5116,13 @@ function buffSwitch(key, name, buffs) {
   const maxStacks = Math.max(1, ...buffs.map(buff => buff.m || 1));
   const stacks = build.on[key] || 0;
 
-  const describe = ({ s: stat, v: value, ty: type }) => {
+  const describe = ({ s: stat, v: value, ty: type, k: kind, m: max }) => {
     const sign = value > 0 ? "+" : "";
     let amount = sign + percent(value);
     if (type === "multiplicative_multiplier") amount = "×" + Number(value).toFixed(2);
     else if (type === "value" && Math.abs(value) >= 1) amount = sign + value;
-    return escapeHtml(readableName(stat).toLowerCase()) + " " + amount;
+    const upTo = kind === "scale" && max > 1 ? " up to " : " ";
+    return escapeHtml(readableName(stat).toLowerCase()) + upTo + amount;
   };
 
   const slider = `<input type="range" min="0" max="${maxStacks}" value="${stacks}" data-stacks="${escapeHtml(key)}">
@@ -4117,6 +5136,138 @@ function buffSwitch(key, name, buffs) {
       ${maxStacks > 1 ? slider : ""}
       <small>${buffs.map(describe).join(", ")}</small>
     </div>`;
+}
+
+/* ===== pages/breakdown.js ===== */
+// The full breakdown at the bottom of the Build page: every bonus you have, its total, and what it comes from.
+
+// What the difficulty, mission and event change about you, written like any other buff.
+function missionSources() {
+  const asBuffs = stats =>
+    Object.entries(stats).map(([stat, value]) => {
+      const isFlat = stat === "toughness" || stat.startsWith("extra_");
+      return { s: stat, v: isFlat ? value : value - 1, k: "on", ty: isFlat ? "value" : "additive_multiplier" };
+    });
+  return [
+    [currentDifficulty().n, addHavocPenalties],
+    ["Maelstrom", addMaelstromBonuses],
+    ["Event", addEventBonuses],
+  ].map(([name, addTo]) => {
+    const stats = {};
+    addTo(stats);
+    return { src: "mission:" + name, n: name, ds: "", b: asBuffs(stats) };
+  });
+}
+
+function woundSource() {
+  const stats = { extra_max_amount_of_wounds: totalStats(null, false).extra_max_amount_of_wounds };
+  addWoundResistance(stats);
+  const taken = stats.damage_taken_multiplier;
+  const buff = { s: "damage_taken_multiplier", v: taken, k: "on", ty: "multiplicative_multiplier" };
+  return taken ? [{ src: "wounds", n: "Blessed Constitution", ds: "", b: [buff] }] : [];
+}
+
+// The game's own names for some things aren't what players call them.
+const PLAIN_WORDS = [
+  [/combat_ability_resource_cost_per_use/, "ability_cooldown"],
+  [/combat_ability_resource_regen/, "ability_regen"],
+  [/combat_ability_max_resource/, "max_ability_resource"],
+  [/super_armor_damage/, "damage_vs_Carapace"],
+  [/unarmored_damage/, "damage_vs_Unarmoured"],
+  [/armored_damage/, "damage_vs_Flak"],
+  [/berserker_damage/, "damage_vs_Maniac"],
+  [/resistant_damage/, "damage_vs_Unyielding"],
+  [/disgustingly_resilient_damage/, "damage_vs_Infested"],
+  [/max_hit_mass_attack/, "cleave"],
+  [/max_hit_mass_impact/, "stagger_cleave"],
+  [/power_level/, "strength"],
+  [/warp_charge/, "peril"],
+  [/finesse_modifier_bonus/, "finesse"],
+  [/critical_strike/, "crit"],
+];
+
+function bonusName(stat) {
+  const enemy = enemiesById[stat.match(/^damage_taken_by_(.+)_multiplier$/)?.[1]];
+  if (enemy) return `Damage taken from ${enemy.n}`;
+  const plain = PLAIN_WORDS.reduce((name, [from, to]) => name.replace(from, to), stat);
+  return readableName(plain.replace(/_(multiplier|modifier)$/, ""));
+}
+
+const doesNothing = buff => buff.v === (buff.ty === "multiplicative_multiplier" ? 1 : 0);
+
+// One entry per stat: { stat, slot, onEnemy, isFlat, always, switched, most, from }. most is with every buff maxed. Weapon perks and blessings only
+// work on their own weapon, so they get their own entries.
+function bonusBreakdown() {
+  const found = new Map();
+  for (const source of [...buffSources(), ...missionSources(), ...woundSource()]) {
+    for (const buff of source.b) {
+      if (doesNothing(buff)) continue;
+      const onEnemy = landsOnEnemy(buff);
+      const key = [source.w || "", onEnemy, buff.s].join("|");
+      if (!found.has(key)) {
+        const isFlat = !/multiplier$/.test(buff.ty);
+        found.set(key, { stat: buff.s, slot: source.w, onEnemy, isFlat, always: {}, switched: {}, most: {}, from: {} });
+      }
+      const entry = found.get(key);
+      const stacks = isAlwaysOn(buff) ? 1 : build.on[switchKey(source, buff)] || 0;
+      if (isAlwaysOn(buff)) addBuff(entry.always, buff, 1);
+      if (stacks) addBuff(entry.switched, buff, stacks);
+      addBuff(entry.most, buff, isAlwaysOn(buff) ? 1 : buff.m || 1);
+      (entry.from[source.n] ??= new Set()).add(source.src);
+    }
+  }
+  return [...found.values()].map(entry => ({
+    ...entry,
+    always: entry.always[entry.stat],
+    switched: entry.switched[entry.stat],
+    most: entry.most[entry.stat],
+    from: Object.entries(entry.from).map(([name, sources]) => name + (sources.size > 1 ? ` ×${sources.size}` : "")),
+  }));
+}
+
+function bonusAmount({ stat, isFlat }, total) {
+  if (total == null) return "–";
+  let value = Math.round((isFlat ? total : total - 1) * 1e4) / 1e4;
+  // The game stops crit chance and rending at 100%, so more than that is wasted. Nothing can drop by more than 100%.
+  if (/chance|rending/.test(stat)) value = Math.min(1, value);
+  if (!isFlat) value = Math.max(-1, value);
+  const sign = value > 0 ? "+" : "";
+  if (isFlat && /_rad$/.test(stat)) return sign + Math.round((value * 180) / Math.PI) + "°";
+  if (isFlat && /delay|time|duration/.test(stat)) return sign + upToTwoDecimals(value) + " s";
+  if (isFlat && !/chance/.test(stat) && (Math.abs(value) >= 1 || !/bonus|damage/.test(stat))) return sign + upToTwoDecimals(value);
+  return sign + percent(value);
+}
+
+function breakdownCard() {
+  const where = { melee: "Melee weapon", ranged: "Ranged weapon" };
+  const order = entry => (entry.onEnemy ? 3 : entry.slot === "ranged" ? 2 : entry.slot === "melee" ? 1 : 0);
+  const rows = bonusBreakdown()
+    .sort((a, b) => order(a) - order(b) || bonusName(a.stat).localeCompare(bonusName(b.stat)))
+    .map(entry => {
+      const only = [where[entry.slot], entry.onEnemy && "on the enemy"].filter(Boolean).join(", ");
+      return [
+        `<b>${escapeHtml(bonusName(entry.stat))}</b>${only ? `<br><small>${only}</small>` : ""}`,
+        bonusAmount(entry, entry.always),
+        bonusAmount(entry, entry.switched),
+        bonusAmount(entry, entry.most),
+        entry.from.map(source => gameText(source)).join(", "),
+      ];
+    });
+
+  const texts = buffSources()
+    .filter(source => source.ds)
+    .map(source => `<li><b>${gameText(source.n)}</b><br>${gameText(source.ds)}</li>`);
+
+  return card(
+    `Full breakdown: ${escapeHtml(currentClass().name)}`,
+    note(`Every bonus you have and where it comes from. "Always on" never turns off. "With your buffs" adds the ones you
+      switched on above, and "Everything maxed" is with all of them going at once, even ones that can't overlap. A dash means it isn't running. Crit chance and rending stop at 100%, like in the game.`) +
+      table(["Bonus", "Always on", "With your buffs", "Everything maxed", "From"], rows) +
+      `<details><summary>What every talent and blessing you have does (${texts.length})</summary>
+        <ul class="everything">${texts.join("")}</ul>
+      </details>`,
+    "wide",
+  );
 }
 
 /* ===== pages/recharge-cards.js ===== */
@@ -4511,7 +5662,7 @@ function talentPage(isStimm) {
       <button data-action="${isStimm ? "clear-stimm" : "clear-talents"}">Clear</button>
       <span class="note">Click to take or drop. Hover or tap for the details.</span>
     </div>
-    ${isStimm ? "" : classIconics()}
+    ${isStimm ? "" : loadoutBox()}
     <div id="talent-details">Point at a talent to read it.</div>
     <div class="talent-tree">
       <div style="position:relative;width:${place.width}px;height:${place.height}px">
@@ -4521,21 +5672,49 @@ function talentPage(isStimm) {
     </div>`;
 }
 
-// What the class gets for free. The starting aura and abilities drop off once you pick another.
-function classIconics() {
-  const active = builtInTalents();
-  const items = currentClass().built.map(talent => {
-    const replaced = active.includes(talent) ? "" : " <em>(replaced by one you picked)</em>";
-    return `<li><b>${gameText(talent.n)}</b>${replaced}<br>${gameText(talent.ds)}${hiddenDetails(talent)}</li>`;
+// What the box above the tree shows. The Sister picks two Acts of Faith in place of a blitz and an ability.
+const LOADOUT_SLOTS = [
+  ["Blitz", "tactical"],
+  ["Aura", "aura"],
+  ["Ability", "ability"],
+  ["Acts of Faith", "ability_choice"],
+  ["Keystone", "keystone"],
+];
+
+// What fills each slot right now: your picks, or what the class starts with until you pick. Then its upgrades.
+function currentLoadout() {
+  const { nodes, built } = currentClass();
+  const taken = takenTalents();
+  return LOADOUT_SLOTS.filter(([, type]) => [...nodes, ...built].some(t => t.ty === type || t.until_you_take === type)).map(
+    ([name, type]) => {
+      const picked = taken.filter(node => node.ty === type);
+      const free = builtInTalents().filter(talent => talent.until_you_take === type);
+      return { name, talents: picked.length ? picked : free, upgrades: taken.filter(n => n.ty === type + "_modifier") };
+    },
+  );
+}
+
+// Kept short, because pointing at a talent in the tree shows everything about it.
+function loadoutBox() {
+  const describe = talent => `<b>${gameText(talent.n)}</b><br>${gameText(talent.ds)}`;
+  const slots = currentLoadout().map(({ name, talents, upgrades }) => {
+    const main = talents.map(talent => `<div>${describe(talent)}</div>`).join("") || "<div><em>None picked yet</em></div>";
+    const names = upgrades.map(upgrade => gameText(upgrade.n)).join(", ");
+    return `<section><h3>${name}</h3>${names ? `<p>With ${names}</p>` : ""}${main}</section>`;
   });
-  return `<details class="class-iconics" open>
-    <summary>Class Iconic: what every ${escapeHtml(currentClass().name)} gets for free</summary>
-    <ul>${items.join("")}</ul>
+  const passives = currentClass().built.filter(talent => !talent.until_you_take);
+  if (passives.length) {
+    const list = passives.map(talent => `<div>${describe(talent)}</div>`).join("");
+    slots.push(`<section class="always-on"><h3>Always on for every ${escapeHtml(currentClass().name)}</h3>${list}</section>`);
+  }
+  return `<details class="loadout" open>
+    <summary>Your current loadout</summary>
+    <div class="loadout-slots">${slots.join("")}</div>
   </details>`;
 }
 
 // Room for one talent box with a three-line name, and a gap. Matches .node in style.css.
-const NODE_SPACE = { width: 96, height: 52 };
+const NODE_SPACE = { width: 106, height: 64 };
 
 // The game's talents sit closer together than our boxes are wide, so the tree gets stretched until none touch.
 // Taller is better than wider, because you already scroll down.
@@ -4597,6 +5776,7 @@ const ENEMY_STATES = [
 
 // The game never stacks the same debuff twice, so skip a teammate's copy if yours is already on.
 const isOwnDebuffOn = debuff =>
+  (view.abilityActive && abilityBonuses().some(({ talent, buffs }) => talent.n === debuff.n && buffs.some(landsOnEnemy))) ||
   buffSources().some(
     source =>
       source.n === debuff.n &&
@@ -4604,8 +5784,8 @@ const isOwnDebuffOn = debuff =>
   );
 
 // Your stats, plus the brittleness and team debuffs picked on this page.
-function statsAgainstEnemy(slot, useSwitches) {
-  const stats = totalStats(slot, useSwitches);
+function statsAgainstEnemy(slot, useSwitches, moment = null) {
+  const stats = totalStats(slot, useSwitches, moment, enemiesById[view.enemy].tg);
   if (Number(view.brittleness)) {
     stats.onEnemy.rending_multiplier = multiplier(stats.onEnemy, "rending_multiplier") + view.brittleness / 100;
   }
@@ -4682,6 +5862,7 @@ function damageDealtPage() {
         ),
       )}</label>
     </div>
+    ${abilityCard()}
     ${enemyStateCard()}
     <p class="headline">${escapeHtml(enemy.n)}: <b>${whole(target.health)}</b> health on
       ${escapeHtml(currentDifficulty().n)}, hitting <b>${ARMOUR_NAMES[target.armour]}</b>.</p>
@@ -4691,11 +5872,43 @@ function damageDealtPage() {
     ${
       weapons.length
         ? note(`Weapons are figured with your dump stat at 60% and the rest at 80%. If you haven't picked one, all five count
-            as 80%. Bleed and burn are in their own table, not in the weapon numbers. Shotguns assume every pellet lands.
+            as 80%. Sanctification you throw, whip or place isn't counted, only what your weapon hits add. Shotguns assume every pellet lands.
             Plasma Guns are vented to empty each time they fill up, and bolts are fired from far enough away to explode. Meltagun beams use the average number
             of hits, and lightning uses its average roll.`)
         : card("Nothing to show", "<p>Pick a weapon on the Build tab first.</p>")
     }`;
+}
+
+const listNames = talents => talents.map(talent => gameText(talent.n)).join(" and ");
+
+function abilityCard() {
+  const abilities = abilitiesOnBuild();
+  if (!abilities.length) return "";
+  const describe = ({ talent, first, after, from, until, buffs, growth }) => {
+    const amounts = (growth?.buffs || buffs).map(buff => {
+      if (/_hit$/.test(buff.s)) return `${buff.v} stack${buff.v === 1 ? "" : "s"} of ${buff.s.split("_")[0]} per ${buff.s.includes("melee") ? "melee " : buff.s.includes("ranged") ? "ranged " : ""}hit`;
+      if (buff.s === "electrocutes") return "your hits electrocute";
+      const isFlat = buff.ty === "value";
+      return `${bonusName(buff.s)} ${bonusAmount({ stat: buff.s, isFlat }, isFlat || buff.ty === "multiplicative_multiplier" ? buff.v : 1 + buff.v)}`;
+    });
+    const when = [
+      first && "first hit only",
+      after && "after the first hit",
+      growth ? `builds up over ${growth.seconds} s` : from && `from ${upToTwoDecimals(from)} s in`,
+      until && `up to ${until} s`,
+    ].filter(Boolean);
+    return `<li><b>${gameText(talent.n)}:</b> ${amounts.join(", ")}${when.length ? ` <small>(${when.join(", ")})</small>` : ""}</li>`;
+  };
+  const bonuses = abilityBonuses();
+  const list = bonuses.length
+    ? `<ul>${bonuses.filter(({ growth }) => !growth || growth.step === 1).map(describe).join("")}</ul>`
+    : note("Nothing here changes what your weapons do. Any damage the ability does by itself isn't counted.");
+  return card(
+    "Your ability",
+    `<div class="bar">${viewSwitch("abilityActive", `<b>Ability active:</b> ${listNames(abilities)}`)}</div>
+    ${view.abilityActive ? list : ""}`,
+    "wide",
+  );
 }
 
 function markSwitches(enemy) {
@@ -4805,7 +6018,13 @@ function damageCard(weapon, { enemy, isHead, armour, health, mass }) {
   const CROWD = 6;
   const isGun = weapon.slot === "ranged";
   const always = statsAgainstEnemy(weapon.slot, false);
-  const switched = statsAgainstEnemy(weapon.slot, true);
+  // With the ability on, damage per second is while its bonuses are up. Kills follow them running out.
+  const usesAbility = view.abilityActive && abilityBonuses().length > 0;
+  const switched = statsAgainstEnemy(weapon.slot, true, usesAbility ? { peak: true } : null);
+  const moments = usesAbility
+    ? abilityMoments().map(moment => ({ ...moment, stats: statsAgainstEnemy(weapon.slot, true, moment) }))
+    : [];
+  const opening = moments.find(moment => moment.first)?.stats;
   const attacks = attacksOf(weapon).filter(attack => attack.kind !== "push");
   const fromBehind = weapon.slot === "melee" ? "back" : "flank";
 
@@ -4826,20 +6045,25 @@ function damageCard(weapon, { enemy, isHead, armour, health, mass }) {
     ...markEffectsOnHits(enemy),
   });
 
-  // Rotten Armour only stops melee hits and shots, not blasts.
-  const toughnessTo = attack => (isRotten(enemy) && !attack.explosion ? rottenToughness() : 1);
-
+  const bodyArmour = ARMOUR_IDS.indexOf(enemy.a); // bleed and burn work on the body
   const perSecondRows = attacks
     .filter(attack => attack.isCombo || attack.swings[0].time)
     .map(attack => {
-      const perSecond = (stats, ...crowd) => damagePerSecond(weapon, attack, stats, armour, hitOn(attack), ...crowd);
+      const hit = hitOn(attack);
+      const fightWith = stats => prepareFight(weapon, attack, stats, armour, hit, bodyArmour);
+      const stretches = usesAbility ? moments.map(moment => ({ ...moment, fight: fightWith(moment.stats) })) : fightWith(switched);
+      const kill = averageKill(stretches, health, isRotten(enemy) && !attack.explosion);
+      const reached = Math.min(CROWD, enemiesHit(attack.swings[0].profile, switched, mass, weapon));
+      const perSecond = (stats, crowd, enemyMass) =>
+        damagePerSecond(weapon, attack, stats, armour, stats.electrocutes ? { ...hit, elec: true } : hit, crowd, enemyMass) +
+        ticksPerSecond(fightWith(stats), health) * (crowd > 1 ? reached : 1);
       const damage = perSecond(switched, 1, mass);
       const withReloads = damageWithReloads(weapon, attack, switched, damage);
       return [
         escapeHtml(attack.label),
         whole(perSecond(always, 1, mass)),
         `<b>${whole(damage)}</b>`,
-        damage ? oneDecimal((health * toughnessTo(attack)) / damage) + " s" : "–",
+        kill ? oneDecimal(kill.seconds) + " s" : "–",
         attack.isCombo ? whole(perSecond(switched, CROWD, mass)) : "–",
         ...(isGun ? [withReloads == null ? "–" : `<b>${whole(withReloads)}</b>`] : []),
       ];
@@ -4851,27 +6075,48 @@ function damageCard(weapon, { enemy, isHead, armour, health, mass }) {
     .map(attack => {
       const { profile, hits = 1, target = 1, roll = 1, critChance: attackCrit } = attack.swings[0];
       const canCrit = hits === 1 && attackCrit !== -1; // whole beams mix both, and sparks never crit
-      const damageOf = crit => roll * hitDamage(profile, target, armour, switched, { ...hitOn(attack), crit });
+      const hitWith = (stats, crit) =>
+        roll * hitDamage(profile, target, armour, stats, { ...hitOn(attack), elec: view.states.elec || !!stats.electrocutes, crit });
+      const damageOf = crit => hitWith(switched, crit);
+      const openingHit = opening && hits * hitWith(opening, canCrit && critChance(opening, weapon, attackCrit) >= 1);
       const damage = damageOf(false);
+      const fightWith = stats => prepareFight(weapon, attack, stats, armour, hitOn(attack), bodyArmour);
+      const fight = usesAbility ? moments.map(moment => ({ ...moment, fight: fightWith(moment.stats) })) : fightWith(switched);
+      // Rotten Armour only stops melee hits and shots, not blasts.
+      const kill = averageKill(fight, health, isRotten(enemy) && !attack.explosion);
       return [
         escapeHtml(attack.label),
+        ...(opening ? [`<b>${whole(openingHit)}</b>`] : []),
         `<b>${whole(damage * hits)}</b>`,
-        canCrit ? whole(damageOf(true)) : "–",
-        damage > 0
-          ? whole(Math.ceil(hitsToKill(damage, health, isRotten(enemy) && !attack.explosion) / hits))
-          : "never",
+        canCrit ? `${whole(damageOf(true))} <small>(${percent(critChance(switched, weapon, attackCrit))} chance)</small>` : "–",
+        kill ? whole(kill.hits) : "never",
         weapon.slot === "melee" ? enemiesHit(profile, switched, mass, weapon) : "–",
       ];
     });
 
+  const behindOnly = weapon.slot === "melee" ? /^backstab_/ : /^flanking_/;
+  const missesBehind = view.side === "front" && Object.keys({ ...switched, ...opening }).some(stat => behindOnly.test(stat));
+
+  const tickNames = [
+    ...new Set(attacks.flatMap(attack => attack.swings.flatMap(swing => ticksFromHit(weapon, attack, swing, switched, hitOn(attack)).map(({ tick }) => tick.n)))),
+  ];
+  const brittle = build[weapon.slot === "melee" ? "m" : "r"].b
+    .map(id => blessingsFor(weapon).find(blessing => blessing.id === id))
+    .filter(blessing => blessing && brittlenessFrom(gameText(blessing.ds)));
+
   return card(
     weaponName(weapon),
-    `<h3>Damage per second</h3>
-    ${table(["Attack", "Without buffs", "With your buffs", "Time to kill", `Into a crowd of ${CROWD}`, ...(isGun ? [reloadColumn] : [])], perSecondRows)}
+    `${missesBehind ? `<p class="headline">You have bonuses for hitting from behind, and they aren't counted right now. Set <b>Hit from</b> to <b>Behind</b>.</p>` : ""}
+    <h3>Damage per second</h3>
+    ${table(["Attack", "Without buffs", usesAbility ? "With your buffs and ability" : "With your buffs", "Time to kill", `Into a crowd of ${CROWD}`, ...(isGun ? [reloadColumn] : [])], perSecondRows)}
+    ${usesAbility ? note(`Damage per second is while your ability's bonuses last${opening ? ", without the special first hit" : ""}. Time and hits to kill start the moment you use it${opening ? ", with that first hit," : ""} and drop back to normal when each bonus runs out.`) : ""}
+    ${tickNames.length ? note(`${tickNames.join(" and ")} from this weapon and your talents is counted in the damage and the kills, up to its stack limit.${weapon.charge ? " The mace counts as fully charged." : ""}`) : ""}
+    ${brittle.map(({ n, ds }) => note(`${gameText(n)} can put up to ${percent(brittlenessFrom(gameText(ds)))} Brittleness on it. That isn't counted until you set the Brittleness slider.`)).join("")}
     ${isRotten(enemy) ? note("Rotten Armour is counted in the time and hits to kill. The damage is what you'd do without it.") : ""}
     <details ${view.showHits ? "open" : ""} data-remember="showHits">
       <summary>Every single hit</summary>
-      ${table(["Attack", "Hit", "Crit", "Hits to kill", "Enemies per swing"], mergeSameRows(singleHitRows))}
+      ${table(["Attack", ...(opening ? ["First hit"] : []), opening ? "Hits after" : "Hit", "Crit", "Hits to kill", "Enemies per swing"], mergeSameRows(singleHitRows))}
+      ${note(`Hits to kill is an average over many fights using each attack's own crit chance.`)}
     </details>`,
     "wide",
   );
@@ -5408,13 +6653,16 @@ function toughnessPage() {
 
 const HORDE_SCORING = `<b>Unarmoured and Infested</b> are damage per second into a horde on the difficulty you picked, with half
   your hits on heads.`;
+const REAL_FIGHTS = `Everyone gets the same guesses: ${percent(USUAL.headshots)} headshots on tough enemies, a dodge every
+  ${EVERY.dodge} seconds, a block every ${EVERY.block}, and time lost to moving. Each blessing's share comes from what sets it
+  off, how long it lasts and how fast the weapon hits.`;
 const OTHER_COLUMNS =
   "Every weapon gets its best mode, so specials, parries, push attacks and bashes can only raise a score. " +
   "Mobility is dodges times how far they go. Carapace burst is the best single body hit, with no perks or blessings.";
 const MELEE_SCORING = `${HORDE_SCORING} <b>The rest</b> are one tough enemy: you dodge its attack with your special ready, then
-  land what you can on its head before the next one. ${OTHER_COLUMNS} Stamina is what the weapon adds to your class's own.`;
-const RANGED_SCORING = `${HORDE_SCORING} <b>The rest</b> are damage per second into one enemy's head. Reloading counts.
-  ${OTHER_COLUMNS}`;
+  land what you can before the next one. ${REAL_FIGHTS} ${OTHER_COLUMNS} Stamina is what the weapon adds to your class's own.`;
+const RANGED_SCORING = `${HORDE_SCORING} <b>The rest</b> are damage per second into one enemy. Reloading counts.
+  ${REAL_FIGHTS} ${OTHER_COLUMNS}`;
 
 const SCORE_MEANINGS = [
   [[8, 9, 10], "One of the best in the game at this."],
@@ -5525,11 +6773,13 @@ function cheatSheetPage() {
       <input type="search" placeholder="Find a weapon or blessing" value="${escapeHtml(search)}" data-setting="search">
       ${viewSwitch("ignoreMeta", "Ignore meta")}
       <span class="note">Leaves out all Duelling Swords and the Meltagun, so the other scores are less skewed.</span>
+      ${isRanged ? "" : `${viewSwitch("perfectParries", "Count perfect parries")}
+      <span class="note">Scores the Duelling Swords and Devil's Claws as if you parry every attack, instead of about 1 in 3.</span>`}
     </div>
     ${note(`${weapons.length} ${slot} weapons ${escapeHtml(currentClass().name)} can equip, scored 1 to 10 against every ${slot}
       weapon in the game, other classes' included${view.ignoreMeta ? `, except the ${META_FAMILIES[slot]}` : ""}. A 10 means nothing beats it by more than about 5%. Each score is that
-      weapon's damage at its best: built for exactly that armour, with its best perks, blessings and special mode, every bonus
-      running. <b>Hover or tap a score to see the build, and click a
+      weapon built for exactly that armour, with its best perks, blessings and special mode. Bonuses only count for as much
+      of the time as they'd really be running. <b>Hover or tap a score to see the build, and click a
       heading to sort by it. Star a weapon to keep it at the top.</b>`)}
     ${note(isRanged ? RANGED_SCORING : MELEE_SCORING)}
     ${scoreGuide()}
@@ -5543,7 +6793,11 @@ function cheatSheetPage() {
 function peakText(peak) {
   if (!peak?.attack) return "";
   const names = list => list.map(upgrade => upgrade.name).join(", ");
-  return `${peak.attack.label}\nBlessings: ${names(peak.blessings)}\nPerks: ${names(peak.perks)}`;
+  const blessings = peak.blessings.map(({ name }, index) => {
+    const share = peak.shares?.[index];
+    return share == null || share > 0.98 ? name : `${name} (${whole(100 * share)}% of its full bonus)`;
+  });
+  return `${peak.attack.label}\nBlessings: ${blessings.join(", ")}\nPerks: ${names(peak.perks)}`;
 }
 
 function blessingLists(weapons) {
@@ -5596,6 +6850,7 @@ const view = {
   side: "front",
   brittleness: 0,
   states: {},
+  abilityActive: false,
   debuffs: {},
   blessed: false,
   weakBoss: false,
@@ -5631,6 +6886,7 @@ const view = {
   sort: "Infested",
   worstFirst: false,
   ignoreMeta: false,
+  perfectParries: false,
   search: "",
 };
 

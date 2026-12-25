@@ -13,6 +13,7 @@ const ENEMY_STATES = [
 
 // The game never stacks the same debuff twice, so skip a teammate's copy if yours is already on.
 const isOwnDebuffOn = debuff =>
+  (view.abilityActive && abilityBonuses().some(({ talent, buffs }) => talent.n === debuff.n && buffs.some(landsOnEnemy))) ||
   buffSources().some(
     source =>
       source.n === debuff.n &&
@@ -20,8 +21,8 @@ const isOwnDebuffOn = debuff =>
   );
 
 // Your stats, plus the brittleness and team debuffs picked on this page.
-function statsAgainstEnemy(slot, useSwitches) {
-  const stats = totalStats(slot, useSwitches);
+function statsAgainstEnemy(slot, useSwitches, moment = null) {
+  const stats = totalStats(slot, useSwitches, moment, enemiesById[view.enemy].tg);
   if (Number(view.brittleness)) {
     stats.onEnemy.rending_multiplier = multiplier(stats.onEnemy, "rending_multiplier") + view.brittleness / 100;
   }
@@ -98,6 +99,7 @@ function damageDealtPage() {
         ),
       )}</label>
     </div>
+    ${abilityCard()}
     ${enemyStateCard()}
     <p class="headline">${escapeHtml(enemy.n)}: <b>${whole(target.health)}</b> health on
       ${escapeHtml(currentDifficulty().n)}, hitting <b>${ARMOUR_NAMES[target.armour]}</b>.</p>
@@ -107,11 +109,43 @@ function damageDealtPage() {
     ${
       weapons.length
         ? note(`Weapons are figured with your dump stat at 60% and the rest at 80%. If you haven't picked one, all five count
-            as 80%. Bleed and burn are in their own table, not in the weapon numbers. Shotguns assume every pellet lands.
+            as 80%. Sanctification you throw, whip or place isn't counted, only what your weapon hits add. Shotguns assume every pellet lands.
             Plasma Guns are vented to empty each time they fill up, and bolts are fired from far enough away to explode. Meltagun beams use the average number
             of hits, and lightning uses its average roll.`)
         : card("Nothing to show", "<p>Pick a weapon on the Build tab first.</p>")
     }`;
+}
+
+const listNames = talents => talents.map(talent => gameText(talent.n)).join(" and ");
+
+function abilityCard() {
+  const abilities = abilitiesOnBuild();
+  if (!abilities.length) return "";
+  const describe = ({ talent, first, after, from, until, buffs, growth }) => {
+    const amounts = (growth?.buffs || buffs).map(buff => {
+      if (/_hit$/.test(buff.s)) return `${buff.v} stack${buff.v === 1 ? "" : "s"} of ${buff.s.split("_")[0]} per ${buff.s.includes("melee") ? "melee " : buff.s.includes("ranged") ? "ranged " : ""}hit`;
+      if (buff.s === "electrocutes") return "your hits electrocute";
+      const isFlat = buff.ty === "value";
+      return `${bonusName(buff.s)} ${bonusAmount({ stat: buff.s, isFlat }, isFlat || buff.ty === "multiplicative_multiplier" ? buff.v : 1 + buff.v)}`;
+    });
+    const when = [
+      first && "first hit only",
+      after && "after the first hit",
+      growth ? `builds up over ${growth.seconds} s` : from && `from ${upToTwoDecimals(from)} s in`,
+      until && `up to ${until} s`,
+    ].filter(Boolean);
+    return `<li><b>${gameText(talent.n)}:</b> ${amounts.join(", ")}${when.length ? ` <small>(${when.join(", ")})</small>` : ""}</li>`;
+  };
+  const bonuses = abilityBonuses();
+  const list = bonuses.length
+    ? `<ul>${bonuses.filter(({ growth }) => !growth || growth.step === 1).map(describe).join("")}</ul>`
+    : note("Nothing here changes what your weapons do. Any damage the ability does by itself isn't counted.");
+  return card(
+    "Your ability",
+    `<div class="bar">${viewSwitch("abilityActive", `<b>Ability active:</b> ${listNames(abilities)}`)}</div>
+    ${view.abilityActive ? list : ""}`,
+    "wide",
+  );
 }
 
 function markSwitches(enemy) {
@@ -221,7 +255,13 @@ function damageCard(weapon, { enemy, isHead, armour, health, mass }) {
   const CROWD = 6;
   const isGun = weapon.slot === "ranged";
   const always = statsAgainstEnemy(weapon.slot, false);
-  const switched = statsAgainstEnemy(weapon.slot, true);
+  // With the ability on, damage per second is while its bonuses are up. Kills follow them running out.
+  const usesAbility = view.abilityActive && abilityBonuses().length > 0;
+  const switched = statsAgainstEnemy(weapon.slot, true, usesAbility ? { peak: true } : null);
+  const moments = usesAbility
+    ? abilityMoments().map(moment => ({ ...moment, stats: statsAgainstEnemy(weapon.slot, true, moment) }))
+    : [];
+  const opening = moments.find(moment => moment.first)?.stats;
   const attacks = attacksOf(weapon).filter(attack => attack.kind !== "push");
   const fromBehind = weapon.slot === "melee" ? "back" : "flank";
 
@@ -242,20 +282,25 @@ function damageCard(weapon, { enemy, isHead, armour, health, mass }) {
     ...markEffectsOnHits(enemy),
   });
 
-  // Rotten Armour only stops melee hits and shots, not blasts.
-  const toughnessTo = attack => (isRotten(enemy) && !attack.explosion ? rottenToughness() : 1);
-
+  const bodyArmour = ARMOUR_IDS.indexOf(enemy.a); // bleed and burn work on the body
   const perSecondRows = attacks
     .filter(attack => attack.isCombo || attack.swings[0].time)
     .map(attack => {
-      const perSecond = (stats, ...crowd) => damagePerSecond(weapon, attack, stats, armour, hitOn(attack), ...crowd);
+      const hit = hitOn(attack);
+      const fightWith = stats => prepareFight(weapon, attack, stats, armour, hit, bodyArmour);
+      const stretches = usesAbility ? moments.map(moment => ({ ...moment, fight: fightWith(moment.stats) })) : fightWith(switched);
+      const kill = averageKill(stretches, health, isRotten(enemy) && !attack.explosion);
+      const reached = Math.min(CROWD, enemiesHit(attack.swings[0].profile, switched, mass, weapon));
+      const perSecond = (stats, crowd, enemyMass) =>
+        damagePerSecond(weapon, attack, stats, armour, stats.electrocutes ? { ...hit, elec: true } : hit, crowd, enemyMass) +
+        ticksPerSecond(fightWith(stats), health) * (crowd > 1 ? reached : 1);
       const damage = perSecond(switched, 1, mass);
       const withReloads = damageWithReloads(weapon, attack, switched, damage);
       return [
         escapeHtml(attack.label),
         whole(perSecond(always, 1, mass)),
         `<b>${whole(damage)}</b>`,
-        damage ? oneDecimal((health * toughnessTo(attack)) / damage) + " s" : "–",
+        kill ? oneDecimal(kill.seconds) + " s" : "–",
         attack.isCombo ? whole(perSecond(switched, CROWD, mass)) : "–",
         ...(isGun ? [withReloads == null ? "–" : `<b>${whole(withReloads)}</b>`] : []),
       ];
@@ -267,27 +312,48 @@ function damageCard(weapon, { enemy, isHead, armour, health, mass }) {
     .map(attack => {
       const { profile, hits = 1, target = 1, roll = 1, critChance: attackCrit } = attack.swings[0];
       const canCrit = hits === 1 && attackCrit !== -1; // whole beams mix both, and sparks never crit
-      const damageOf = crit => roll * hitDamage(profile, target, armour, switched, { ...hitOn(attack), crit });
+      const hitWith = (stats, crit) =>
+        roll * hitDamage(profile, target, armour, stats, { ...hitOn(attack), elec: view.states.elec || !!stats.electrocutes, crit });
+      const damageOf = crit => hitWith(switched, crit);
+      const openingHit = opening && hits * hitWith(opening, canCrit && critChance(opening, weapon, attackCrit) >= 1);
       const damage = damageOf(false);
+      const fightWith = stats => prepareFight(weapon, attack, stats, armour, hitOn(attack), bodyArmour);
+      const fight = usesAbility ? moments.map(moment => ({ ...moment, fight: fightWith(moment.stats) })) : fightWith(switched);
+      // Rotten Armour only stops melee hits and shots, not blasts.
+      const kill = averageKill(fight, health, isRotten(enemy) && !attack.explosion);
       return [
         escapeHtml(attack.label),
+        ...(opening ? [`<b>${whole(openingHit)}</b>`] : []),
         `<b>${whole(damage * hits)}</b>`,
-        canCrit ? whole(damageOf(true)) : "–",
-        damage > 0
-          ? whole(Math.ceil(hitsToKill(damage, health, isRotten(enemy) && !attack.explosion) / hits))
-          : "never",
+        canCrit ? `${whole(damageOf(true))} <small>(${percent(critChance(switched, weapon, attackCrit))} chance)</small>` : "–",
+        kill ? whole(kill.hits) : "never",
         weapon.slot === "melee" ? enemiesHit(profile, switched, mass, weapon) : "–",
       ];
     });
 
+  const behindOnly = weapon.slot === "melee" ? /^backstab_/ : /^flanking_/;
+  const missesBehind = view.side === "front" && Object.keys({ ...switched, ...opening }).some(stat => behindOnly.test(stat));
+
+  const tickNames = [
+    ...new Set(attacks.flatMap(attack => attack.swings.flatMap(swing => ticksFromHit(weapon, attack, swing, switched, hitOn(attack)).map(({ tick }) => tick.n)))),
+  ];
+  const brittle = build[weapon.slot === "melee" ? "m" : "r"].b
+    .map(id => blessingsFor(weapon).find(blessing => blessing.id === id))
+    .filter(blessing => blessing && brittlenessFrom(gameText(blessing.ds)));
+
   return card(
     weaponName(weapon),
-    `<h3>Damage per second</h3>
-    ${table(["Attack", "Without buffs", "With your buffs", "Time to kill", `Into a crowd of ${CROWD}`, ...(isGun ? [reloadColumn] : [])], perSecondRows)}
+    `${missesBehind ? `<p class="headline">You have bonuses for hitting from behind, and they aren't counted right now. Set <b>Hit from</b> to <b>Behind</b>.</p>` : ""}
+    <h3>Damage per second</h3>
+    ${table(["Attack", "Without buffs", usesAbility ? "With your buffs and ability" : "With your buffs", "Time to kill", `Into a crowd of ${CROWD}`, ...(isGun ? [reloadColumn] : [])], perSecondRows)}
+    ${usesAbility ? note(`Damage per second is while your ability's bonuses last${opening ? ", without the special first hit" : ""}. Time and hits to kill start the moment you use it${opening ? ", with that first hit," : ""} and drop back to normal when each bonus runs out.`) : ""}
+    ${tickNames.length ? note(`${tickNames.join(" and ")} from this weapon and your talents is counted in the damage and the kills, up to its stack limit.${weapon.charge ? " The mace counts as fully charged." : ""}`) : ""}
+    ${brittle.map(({ n, ds }) => note(`${gameText(n)} can put up to ${percent(brittlenessFrom(gameText(ds)))} Brittleness on it. That isn't counted until you set the Brittleness slider.`)).join("")}
     ${isRotten(enemy) ? note("Rotten Armour is counted in the time and hits to kill. The damage is what you'd do without it.") : ""}
     <details ${view.showHits ? "open" : ""} data-remember="showHits">
       <summary>Every single hit</summary>
-      ${table(["Attack", "Hit", "Crit", "Hits to kill", "Enemies per swing"], mergeSameRows(singleHitRows))}
+      ${table(["Attack", ...(opening ? ["First hit"] : []), opening ? "Hits after" : "Hit", "Crit", "Hits to kill", "Enemies per swing"], mergeSameRows(singleHitRows))}
+      ${note(`Hits to kill is an average over many fights using each attack's own crit chance.`)}
     </details>`,
     "wide",
   );

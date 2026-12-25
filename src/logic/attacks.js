@@ -406,7 +406,7 @@ function swingResult(weapon, attack, swing, stats, armour, hit = {}, crowd = 1, 
   let targets = isBlast(attack.kind) ? crowd : Math.min(crowd, cleave);
   if (lightning) targets = Math.min(crowd, 1 + lightning.jumps);
   const chance = critChance(stats, weapon, attackCrit);
-  const crit = attack.kind === "beam" ? beamCritShare(chance) : chance;
+  const crit = hit.critShare ?? (attack.kind === "beam" ? beamCritShare(chance) : chance);
 
   const most = hit.enemyHealth || Infinity; // damage past this is wasted
   const details = { ...hit, ranged: swing.isThrown || attack.ranged, explosion: attack.explosion };

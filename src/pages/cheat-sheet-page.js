@@ -2,13 +2,16 @@
 
 const HORDE_SCORING = `<b>Unarmoured and Infested</b> are damage per second into a horde on the difficulty you picked, with half
   your hits on heads.`;
+const REAL_FIGHTS = `Everyone gets the same guesses: ${percent(USUAL.headshots)} headshots on tough enemies, a dodge every
+  ${EVERY.dodge} seconds, a block every ${EVERY.block}, and time lost to moving. Each blessing's share comes from what sets it
+  off, how long it lasts and how fast the weapon hits.`;
 const OTHER_COLUMNS =
   "Every weapon gets its best mode, so specials, parries, push attacks and bashes can only raise a score. " +
   "Mobility is dodges times how far they go. Carapace burst is the best single body hit, with no perks or blessings.";
 const MELEE_SCORING = `${HORDE_SCORING} <b>The rest</b> are one tough enemy: you dodge its attack with your special ready, then
-  land what you can on its head before the next one. ${OTHER_COLUMNS} Stamina is what the weapon adds to your class's own.`;
-const RANGED_SCORING = `${HORDE_SCORING} <b>The rest</b> are damage per second into one enemy's head. Reloading counts.
-  ${OTHER_COLUMNS}`;
+  land what you can before the next one. ${REAL_FIGHTS} ${OTHER_COLUMNS} Stamina is what the weapon adds to your class's own.`;
+const RANGED_SCORING = `${HORDE_SCORING} <b>The rest</b> are damage per second into one enemy. Reloading counts.
+  ${REAL_FIGHTS} ${OTHER_COLUMNS}`;
 
 const SCORE_MEANINGS = [
   [[8, 9, 10], "One of the best in the game at this."],
@@ -119,11 +122,13 @@ function cheatSheetPage() {
       <input type="search" placeholder="Find a weapon or blessing" value="${escapeHtml(search)}" data-setting="search">
       ${viewSwitch("ignoreMeta", "Ignore meta")}
       <span class="note">Leaves out all Duelling Swords and the Meltagun, so the other scores are less skewed.</span>
+      ${isRanged ? "" : `${viewSwitch("perfectParries", "Count perfect parries")}
+      <span class="note">Scores the Duelling Swords and Devil's Claws as if you parry every attack, instead of about 1 in 3.</span>`}
     </div>
     ${note(`${weapons.length} ${slot} weapons ${escapeHtml(currentClass().name)} can equip, scored 1 to 10 against every ${slot}
       weapon in the game, other classes' included${view.ignoreMeta ? `, except the ${META_FAMILIES[slot]}` : ""}. A 10 means nothing beats it by more than about 5%. Each score is that
-      weapon's damage at its best: built for exactly that armour, with its best perks, blessings and special mode, every bonus
-      running. <b>Hover or tap a score to see the build, and click a
+      weapon built for exactly that armour, with its best perks, blessings and special mode. Bonuses only count for as much
+      of the time as they'd really be running. <b>Hover or tap a score to see the build, and click a
       heading to sort by it. Star a weapon to keep it at the top.</b>`)}
     ${note(isRanged ? RANGED_SCORING : MELEE_SCORING)}
     ${scoreGuide()}
@@ -137,7 +142,11 @@ function cheatSheetPage() {
 function peakText(peak) {
   if (!peak?.attack) return "";
   const names = list => list.map(upgrade => upgrade.name).join(", ");
-  return `${peak.attack.label}\nBlessings: ${names(peak.blessings)}\nPerks: ${names(peak.perks)}`;
+  const blessings = peak.blessings.map(({ name }, index) => {
+    const share = peak.shares?.[index];
+    return share == null || share > 0.98 ? name : `${name} (${whole(100 * share)}% of its full bonus)`;
+  });
+  return `${peak.attack.label}\nBlessings: ${blessings.join(", ")}\nPerks: ${names(peak.perks)}`;
 }
 
 function blessingLists(weapons) {
