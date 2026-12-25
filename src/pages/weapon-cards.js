@@ -82,7 +82,7 @@ function addMeleeFacts(weapon, add) {
   }
   for (const combo of combos) {
     const label = escapeHtml(combo.label.replace(" combo", "").toLowerCase());
-    add(`<b>Cleave</b>, Poxwalkers per ${label} swing`, stats => poxwalkersHit(combo, stats, weapon));
+    add(`<b>Cleave</b>, Poxwalkers per ${label.replace(/ swing$/, "")} swing`, stats => poxwalkersHit(combo, stats, weapon));
   }
 }
 
