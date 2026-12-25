@@ -262,6 +262,79 @@ th {
   margin: 0;
 }
 
+/* Cheat sheet headings you click to sort. */
+.sort {
+  padding: 2px 4px;
+  font-weight: 600;
+  text-align: left;
+  color: var(--muted);
+  background: transparent;
+  border-color: transparent;
+}
+.star {
+  float: right;
+  margin-left: 6px;
+  padding: 0 5px;
+  font-size: 18px;
+  line-height: 1.2;
+  color: var(--muted);
+  background: transparent;
+  border-color: transparent;
+}
+.star.on {
+  color: var(--amber);
+}
+tr:has(.star.on) {
+  background: #1f2517;
+}
+
+/* The headings stay on screen while you scroll. That only works if the table doesn't scroll by itself. */
+@media (min-width: 641px) {
+  .sortable .table-scroll {
+    overflow: visible;
+  }
+  .sortable thead th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: var(--background);
+    box-shadow: 0 1px 0 var(--line);
+  }
+}
+/* Squeezes the cheat sheet into half a screen. */
+@media (min-width: 641px) and (max-width: 1100px) {
+  .sortable :is(th, td) {
+    padding: 5px 2px;
+    font-size: 13px;
+  }
+  .sortable .sort {
+    padding: 2px 0;
+    font-size: 11px;
+  }
+  .sortable td .score {
+    min-width: 22px;
+  }
+  .sortable td > button:not(.star) {
+    padding: 4px 6px;
+  }
+}
+.sort::after {
+  content: " \25BC";
+  font-size: 10px;
+  opacity: 0.45;
+}
+.sort.up::after {
+  content: " \25B2";
+}
+.sort.up,
+.sort.down {
+  color: var(--accent);
+}
+.sort.up::after,
+.sort.down::after {
+  opacity: 1;
+}
+
 .score-build {
   display: block;
   margin-top: 4px;
@@ -272,6 +345,34 @@ th {
 @media (max-width: 640px) {
   .stacks thead {
     display: none;
+  }
+  /* The cheat sheet keeps its headings, as a row of sort buttons. */
+  .sortable .stacks thead {
+    display: block;
+  }
+  .sortable .stacks thead tr {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .sortable .stacks th {
+    padding: 0;
+    border: 0;
+  }
+  .sortable .stacks th:first-child {
+    width: 100%;
+    font-size: 0;
+  }
+  .sortable .stacks th:first-child::after {
+    content: "Sort by";
+    font-size: 13px;
+  }
+  .sortable .stacks th:last-child {
+    display: none;
+  }
+  .sortable .sort {
+    padding: 5px 8px;
+    border-color: var(--line);
   }
   .stacks table,
   .stacks tbody {
@@ -392,8 +493,10 @@ th {
   overflow-wrap: break-word;
   border-width: 2px;
 }
+/* Solid, so the lines behind don't run through the name. */
 .node.locked {
-  opacity: 0.5;
+  color: #7f8972;
+  background: #171b13;
 }
 .node.on {
   background: #4b5b22;
@@ -409,6 +512,9 @@ th {
 .ty-tactical {
   font-weight: 700;
   border-color: var(--amber);
+}
+.node.locked:is(.ty-keystone, .ty-ability, .ty-aura, .ty-tactical) {
+  border-color: #7a6031;
 }
 
 /* ---- Health and toughness bars ---- */

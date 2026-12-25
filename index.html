@@ -271,6 +271,79 @@ th {
   margin: 0;
 }
 
+/* Cheat sheet headings you click to sort. */
+.sort {
+  padding: 2px 4px;
+  font-weight: 600;
+  text-align: left;
+  color: var(--muted);
+  background: transparent;
+  border-color: transparent;
+}
+.star {
+  float: right;
+  margin-left: 6px;
+  padding: 0 5px;
+  font-size: 18px;
+  line-height: 1.2;
+  color: var(--muted);
+  background: transparent;
+  border-color: transparent;
+}
+.star.on {
+  color: var(--amber);
+}
+tr:has(.star.on) {
+  background: #1f2517;
+}
+
+/* The headings stay on screen while you scroll. That only works if the table doesn't scroll by itself. */
+@media (min-width: 641px) {
+  .sortable .table-scroll {
+    overflow: visible;
+  }
+  .sortable thead th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: var(--background);
+    box-shadow: 0 1px 0 var(--line);
+  }
+}
+/* Squeezes the cheat sheet into half a screen. */
+@media (min-width: 641px) and (max-width: 1100px) {
+  .sortable :is(th, td) {
+    padding: 5px 2px;
+    font-size: 13px;
+  }
+  .sortable .sort {
+    padding: 2px 0;
+    font-size: 11px;
+  }
+  .sortable td .score {
+    min-width: 22px;
+  }
+  .sortable td > button:not(.star) {
+    padding: 4px 6px;
+  }
+}
+.sort::after {
+  content: " \25BC";
+  font-size: 10px;
+  opacity: 0.45;
+}
+.sort.up::after {
+  content: " \25B2";
+}
+.sort.up,
+.sort.down {
+  color: var(--accent);
+}
+.sort.up::after,
+.sort.down::after {
+  opacity: 1;
+}
+
 .score-build {
   display: block;
   margin-top: 4px;
@@ -281,6 +354,34 @@ th {
 @media (max-width: 640px) {
   .stacks thead {
     display: none;
+  }
+  /* The cheat sheet keeps its headings, as a row of sort buttons. */
+  .sortable .stacks thead {
+    display: block;
+  }
+  .sortable .stacks thead tr {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .sortable .stacks th {
+    padding: 0;
+    border: 0;
+  }
+  .sortable .stacks th:first-child {
+    width: 100%;
+    font-size: 0;
+  }
+  .sortable .stacks th:first-child::after {
+    content: "Sort by";
+    font-size: 13px;
+  }
+  .sortable .stacks th:last-child {
+    display: none;
+  }
+  .sortable .sort {
+    padding: 5px 8px;
+    border-color: var(--line);
   }
   .stacks table,
   .stacks tbody {
@@ -401,8 +502,10 @@ th {
   overflow-wrap: break-word;
   border-width: 2px;
 }
+/* Solid, so the lines behind don't run through the name. */
 .node.locked {
-  opacity: 0.5;
+  color: #7f8972;
+  background: #171b13;
 }
 .node.on {
   background: #4b5b22;
@@ -418,6 +521,9 @@ th {
 .ty-tactical {
   font-weight: 700;
   border-color: var(--amber);
+}
+.node.locked:is(.ty-keystone, .ty-ability, .ty-aura, .ty-tactical) {
+  border-color: #7a6031;
 }
 
 /* ---- Health and toughness bars ---- */
@@ -1184,11 +1290,11 @@ function meleeCombos(weapon) {
     ["light_attack", "Light combo"],
     ["heavy_attack", "Heavy combo"],
   ]) {
-    const steps = comboSteps(weapon.acts, input, false);
-    if (!steps.length) continue;
+    const plain = comboSteps(weapon.acts, input, false);
+    if (!plain.loop.length) continue;
 
-    const withProfile = (kind, from = steps) =>
-      from.map(({ profiles, ...step }) => ({
+    const withProfile = (kind, steps) =>
+      steps.map(({ profiles, ...step }) => ({
         ...step,
         profile: profiles.find(p => p.l === kind) || profiles.find(p => p.l === "hit") || profiles[0],
         blast: kind === "powered" ? profiles.find(p => p.l === POWER_BLAST) : undefined,
@@ -1196,15 +1302,23 @@ function meleeCombos(weapon) {
         saw: sawOf(weapon.acts[step.action], kind === "powered"),
       }));
 
-    combos.push({ label, input, isCombo: true, swings: withProfile("hit") });
+    // The swings before a combo starts repeating are its lead-in.
+    const bothParts = (kind, { leadIn, loop }) => ({
+      leadIn: withProfile(kind, leadIn),
+      swings: withProfile(kind, loop),
+    });
+    combos.push({ label, input, isCombo: true, ...bothParts("hit", plain) });
     const hasOwnInputs = !!weapon.acts.action_wield?.c.start_attack_special;
-    const swings = weapon.oneSwing
+    const { leadIn, swings } = weapon.oneSwing
       ? repoweredSwings(weapon, input.replace("_attack", ""))
-      : withProfile("powered", comboSteps(weapon.acts, input, true, hasOwnInputs ? "_special" : ""));
-    const isDifferent = swings.some((swing, index) => swing.profile !== combos.at(-1).swings[index]?.profile);
+      : bothParts("powered", comboSteps(weapon.acts, input, true, hasOwnInputs ? "_special" : ""));
+    const normal = combos.at(-1);
+    const isDifferent =
+      swings.some((swing, index) => swing.profile !== normal.swings[index]?.profile) ||
+      leadIn.some((swing, index) => swing.profile !== normal.leadIn[index]?.profile);
     if (swings.length && isDifferent) {
       const how = weapon.oneSwing ? ", powering up every swing" : ", special on";
-      combos.push({ label: label + how, input, isCombo: true, isPowered: true, swings });
+      combos.push({ label: label + how, input, isCombo: true, isPowered: true, leadIn, swings });
     }
   }
   return combos;
@@ -1221,7 +1335,8 @@ function sawOf(action, isPowered) {
 
 // For specials that only last one swing: special, swing, special, swing, until it loops.
 function repoweredSwings(weapon, input) {
-  if (!weapon.repower) return [];
+  const none = { leadIn: [], swings: [] };
+  if (!weapon.repower) return none;
 
   const swings = [];
   const seen = [];
@@ -1229,12 +1344,15 @@ function repoweredSwings(weapon, input) {
   while (true) {
     const special = comboStep(weapon, state, "special");
     const swing = special && comboStep(weapon, special.state, input);
-    if (!swing?.step.isPowered) return [];
+    if (!swing?.step.isPowered) return none;
 
     const next = { ...poweredSwing(weapon, swing.step), time: special.step.before + swing.step.before };
     // The very first swing has nothing to recover from, so its time comes from the second go.
     const loopStart = seen.indexOf(next.action);
-    if (loopStart >= 0) return countRecoveryAfter([next, ...swings.slice(loopStart + 1)]);
+    if (loopStart >= 0) {
+      const loop = [next, ...swings.slice(loopStart + 1)];
+      return { leadIn: countRecoveryAfter([...swings, next]).slice(0, loopStart), swings: countRecoveryAfter(loop) };
+    }
     seen.push(next.action);
     swings.push(next);
     state = swing.state;
@@ -1276,7 +1394,7 @@ function countRecoveryAfter(swings) {
 // Where an input leads. Some weapons chain differently while their special is on.
 const followUp = (action, input, isSpecialOn) => (isSpecialOn && action?.on?.[input]) || action?.c[input];
 
-// Follows windup -> attack -> next windup until it loops, and returns the part that repeats.
+// Follows windup -> attack -> next windup until it loops. Returns the part that repeats, and the swings before it.
 // One sword has separate inputs for its special swings, which all end in "_special".
 function comboSteps(actions, plainInput, isSpecialOn, ending = "") {
   const input = plainInput + ending;
@@ -1303,7 +1421,8 @@ function comboSteps(actions, plainInput, isSpecialOn, ending = "") {
   }
 
   const loopStart = windups.indexOf(windup);
-  return loopStart > 0 && loopStart < steps.length ? steps.slice(loopStart) : steps;
+  const repeats = loopStart > 0 && loopStart < steps.length;
+  return repeats ? { leadIn: steps.slice(0, loopStart), loop: steps.slice(loopStart) } : { leadIn: [], loop: steps };
 }
 
 function firstWindup(actions, input) {
@@ -1885,7 +2004,9 @@ function comboStep(weapon, state, input) {
     input === "special" &&
     followUp(last || acts.action_wield, "special_action", state.isPowered)?.[0] !== name &&
     !!acts[state.windup];
-  let before = last ? timeUntilNext(last, isFromWindup ? "start_attack" : RECOVER_INTO[input]) : 0;
+  // The game lets you cancel some swings before they land, but then they don't hit anything.
+  const landed = last?.k === "sweep" ? (last.ds || 0) / last.ts : 0;
+  let before = last ? Math.max(landed, timeUntilNext(last, isFromWindup ? "start_attack" : RECOVER_INTO[input])) : 0;
   if (isFromWindup) before += inputTime(acts[state.windup], "special_action");
   let windupTime = 0;
   if (input === "light" || input === "heavy") {
@@ -2235,7 +2356,6 @@ function openWithThrow(weapon, combo, rival) {
     critChance: action.cc || 0,
     windup: 0,
     time: action.tt / action.ts,
-    isThrown: true,
   };
   return { ...combo, opener, label: `Throw, then ${combo.label.toLowerCase()}` };
 }
@@ -2250,13 +2370,14 @@ function damageInOpenings(weapon, attack, stats, rival, hit) {
     return amounts.get(swing);
   };
 
-  const { opener, swings } = attack;
+  // Every opening is a fresh start, so it begins with the combo's first swings and not the part that repeats.
+  const { opener, leadIn = [], swings } = attack;
+  const fromTheTop = [...leadIn, ...swings];
   const openings = openingsByArmour[rival.armour];
   const longest = Math.max(...openings.map(opening => opening.seconds));
-  // A powered hit or riposte replaces the combo's first swing. A throw comes before it.
-  const opened = opener && [opener, ...swings.slice(opener.isThrown ? 0 : 1)];
-  const hits = hitsInTime(weapon, stats, opened || swings, swings, longest);
-  const plainHits = weapon.specialCooldown && hitsInTime(weapon, stats, swings, swings, longest);
+  const opened = opener && [opener, ...fromTheTop];
+  const hits = hitsInTime(weapon, stats, opened || fromTheTop, swings, longest);
+  const plainHits = weapon.specialCooldown && hitsInTime(weapon, stats, fromTheTop, swings, longest);
 
   const damageBy = (landed, seconds) =>
     landed.filter(({ freeAt }) => freeAt <= seconds).reduce((total, { swing }) => total + damageOf(swing), 0);
@@ -2296,10 +2417,13 @@ const hitDelay = (weapon, { action }) => (weapon.acts[action].ds || 0) / weapon.
 // For specials that last one swing: open with a powered hit, then carry on with the normal combo.
 function openWithSpecial(weapon, combo) {
   const special = comboStep(weapon, comboStart(weapon), "special");
-  const first = special && comboStep(weapon, special.state, combo.input.replace("_attack", ""));
+  const input = combo.input.replace("_attack", "");
+  const first = special && comboStep(weapon, special.state, input);
   if (!special?.step.powersUp || !first?.step.isPowered) return null;
   const opener = { ...poweredSwing(weapon, first.step), time: first.step.windup + first.step.after };
-  return { ...combo, opener, isPowered: true, label: `${combo.label}, powered first hit` };
+  const label = `${combo.label}, powered first hit`;
+  const rest = extraCombo(weapon, label, [input], first.state);
+  return rest && { ...combo, ...rest, opener, isPowered: true, after: first.state };
 }
 
 // Flamers and the fire staff set things alight without any blessing.
@@ -2324,7 +2448,10 @@ function openWithRiposte(weapon, combo) {
     windup: 0,
     time: timeUntilNext(riposte, "start_attack"),
   };
-  return { ...combo, opener, label: `Parry riposte, then ${combo.label.toLowerCase()}` };
+  const label = `Parry riposte, then ${combo.label.toLowerCase()}`;
+  const state = { windup: riposte.c.start_attack?.[0], last: name, isPowered: false };
+  const rest = extraCombo(weapon, label, [combo.input.replace("_attack", "")], state);
+  return rest && { ...combo, ...rest, opener, after: state };
 }
 
 /* ---- Every other way to use a melee weapon ---- */
@@ -2336,11 +2463,19 @@ const EXTRA_COMBOS = {
   "Push attacks": ["push", "follow"],
 };
 
-// Repeats some inputs until the weapon is back where it was, and returns the part that loops.
-function extraCombo(weapon, label, inputs) {
+// Repeats some inputs until the weapon is back where it was. Returns the part that loops, and the swings before it.
+// The intro is done once, before any of it.
+function extraCombo(weapon, label, inputs, start = comboStart(weapon), intro = []) {
   const rounds = [];
   const seen = [];
-  let state = comboStart(weapon);
+  const opening = [];
+  let state = start;
+  for (const input of intro) {
+    const next = comboStep(weapon, state, input);
+    if (!next) return null;
+    opening.push(next.step);
+    state = next.state;
+  }
   while (!seen.includes(JSON.stringify(state))) {
     seen.push(JSON.stringify(state));
     const steps = [];
@@ -2353,19 +2488,94 @@ function extraCombo(weapon, label, inputs) {
     }
     rounds.push(steps);
   }
-  const loop = rounds.slice(seen.indexOf(JSON.stringify(state))).flat();
+  const loopStart = seen.indexOf(JSON.stringify(state));
+  const before = [...opening, ...rounds.slice(0, loopStart).flat()];
+  const loop = rounds.slice(loopStart).flat();
 
   // Steps that do no damage, like powering up, just make the next hit take longer.
   const swings = [];
   let waited = 0;
-  for (const step of [...loop, ...loop]) {
+  for (const step of [...before, ...loop, ...loop]) {
     waited += step.before;
     if (!step.profile) continue;
     swings.push({ ...swingFrom(weapon, step), time: waited });
     waited = 0;
   }
   if (!swings.length) return null;
-  return { label, isCombo: true, swings: countRecoveryAfter(swings.slice(swings.length / 2)) };
+  const perLoop = loop.filter(step => step.profile).length;
+  if (!perLoop) return null;
+  const leadIn = countRecoveryAfter(swings).slice(0, swings.length - 2 * perLoop);
+  return { label, isCombo: true, leadIn, swings: countRecoveryAfter(swings.slice(-perLoop)) };
+}
+
+/* ---- Mixing lights, heavies and special attacks ---- */
+
+const MIX_LENGTH = 3;
+
+// Every order of up to three inputs that isn't the same input over and over.
+function mixedOrders(inputs) {
+  let orders = [[]];
+  const all = [];
+  for (let length = 1; length <= MIX_LENGTH; length++) {
+    orders = orders.flatMap(order => inputs.map(input => [...order, input]));
+    all.push(...orders.filter(order => new Set(order).size > 1));
+  }
+  return all;
+}
+
+const mixCache = new WeakMap();
+
+// Every mix from each place a fight can start: fresh, with the special on, or after a push attack, powered hit or parry.
+function mixesOf(weapon) {
+  if (!mixCache.has(weapon)) mixCache.set(weapon, {});
+  const byClass = mixCache.get(weapon);
+  return (byClass[build.cls] ??= findMixes(weapon));
+}
+
+function findMixes(weapon) {
+  const fresh = comboStart(weapon);
+  const special = comboStep(weapon, fresh, "special");
+  const starts = [{ name: "", state: fresh }];
+  starts.push({ name: "Push attack, then ", state: fresh, intro: ["push", "follow"], isOpening: true });
+  if (special?.step.powersUp && !weapon.oneSwing) {
+    starts.push({ name: "Special on: ", state: special.state, isPowered: true });
+    const intro = ["push", "follow"];
+    starts.push({ name: "Special on: push attack, then ", state: special.state, isPowered: true, intro, isOpening: true });
+  }
+  const lightCombo = { label: "Light combo", input: "light_attack" };
+  const parry = openWithRiposte(weapon, lightCombo);
+  if (parry) starts.push({ name: "Parry riposte, then ", state: parry.after, opener: parry.opener, isOpening: true });
+  if (special?.step.powersUp && weapon.oneSwing) {
+    for (const input of ["light", "heavy"]) {
+      const powered = openWithSpecial(weapon, { label: "", input: `${input}_attack` });
+      if (!powered) continue;
+      const { opener, after } = powered;
+      starts.push({ name: `Powered ${input}, then `, state: after, opener, isPowered: true, isOpening: true });
+    }
+  }
+
+  const inputs = special && !special.step.powersUp ? ["light", "heavy", "special"] : ["light", "heavy"];
+  return starts.map(({ name, state, intro, opener, isPowered, isOpening }) => {
+    // After an opener, plain lights or heavies are worth a try too. Parries and powered hits already have those.
+    const orders = [...(intro ? [["light"], ["heavy"]] : []), ...mixedOrders(inputs)];
+    const mixes = orders.map(order => {
+      const label = name + order.join(", ");
+      const mix = extraCombo(weapon, label[0].toUpperCase() + label.slice(1), order, state, intro);
+      return mix && { ...mix, ...(opener && { opener }), ...(isPowered && { isPowered }) };
+    });
+    return { isOpening, mixes: mixes.filter(Boolean) };
+  });
+}
+
+// The best mix from each start. Only those get every perk and blessing tried on them.
+function bestMixes(weapon, rival) {
+  return mixesOf(weapon)
+    .filter(({ isOpening }) => rival.crowd === 1 || !isOpening)
+    .map(({ mixes }) => {
+      const damages = mixes.map(mix => damageWith(weapon, mix, rival, []));
+      return mixes[damages.indexOf(Math.max(...damages))];
+    })
+    .filter(Boolean);
 }
 
 function swingFrom(weapon, step) {
@@ -2409,7 +2619,11 @@ function everyAttack(weapon, attacks, rival) {
       : attacks;
     return [...shots, ...gunMelee(weapon)];
   }
-  const extras = Object.entries(EXTRA_COMBOS).map(([label, inputs]) => extraCombo(weapon, label, inputs));
+  // Pushing costs stamina, so you can't do it all the way through a horde.
+  const extras = Object.entries(EXTRA_COMBOS)
+    .filter(([, inputs]) => rival.crowd === 1 || !inputs.includes("push"))
+    .map(([label, inputs]) => extraCombo(weapon, label, inputs));
+  extras.push(...bestMixes(weapon, rival));
   const plain = attacks.filter(attack => !attack.isPowered);
   if (rival.crowd > 1) {
     const withBlasts = combo => ({ ...combo, isCharged: true, label: `${combo.label}, blasts when charged` });
@@ -2518,9 +2732,35 @@ function rateEveryWeapon(slot) {
 }
 
 // 10 is the best there is, or within 5% of it. 5 is about half as good as the best.
-function scoreAgainstBest(ratings, name) {
-  const best = Math.max(...ratings.map(rating => rating.raw[name]));
-  for (const rating of ratings) rating.score[name] = Math.max(1, Math.round((10 * rating.raw[name]) / best));
+function scoreAgainstBest(ratings, name, rivals = ratings) {
+  const best = Math.max(...rivals.map(rating => rating.raw[name]));
+  for (const rating of ratings) {
+    rating.score[name] = Math.min(10, Math.max(1, Math.round((10 * rating.raw[name]) / best)));
+  }
+}
+
+/* ---- Ignoring the meta: these win so much that they drag everyone else's scores down ---- */
+
+const META_FAMILIES = { melee: "Duelling Sword", ranged: "Meltagun" };
+const isMeta = weapon => weapon.family === META_FAMILIES[weapon.slot];
+
+const withoutMetaCache = new WeakMap();
+
+// The same ratings, scored against the best weapon that isn't meta.
+function scoredWithoutMeta(ratings) {
+  if (!withoutMetaCache.has(ratings)) {
+    const copies = Object.fromEntries(Object.entries(ratings).map(([id, rating]) => [id, { ...rating, score: {} }]));
+    const others = Object.keys(copies).filter(id => !isMeta(baseWeapons[id]));
+    for (const name of RATING_NAMES) {
+      scoreAgainstBest(
+        Object.values(copies),
+        name,
+        others.map(id => copies[id]),
+      );
+    }
+    withoutMetaCache.set(ratings, copies);
+  }
+  return withoutMetaCache.get(ratings);
 }
 
 /* ===== logic/survival.js ===== */
@@ -4294,16 +4534,35 @@ function classIconics() {
   </details>`;
 }
 
+// Room for one talent box with a three-line name, and a gap. Matches .node in style.css.
+const NODE_SPACE = { width: 96, height: 52 };
+
+// The game's talents sit closer together than our boxes are wide, so the tree gets stretched until none touch.
+// Taller is better than wider, because you already scroll down.
+function stretchToFit(nodes, scale) {
+  const pairs = nodes.flatMap((a, index) =>
+    nodes.slice(index + 1).map(b => ({ x: Math.abs(a.x - b.x), y: Math.abs(a.y - b.y) })),
+  );
+  const fits = (across, down) =>
+    pairs.every(({ x, y }) => x * across >= NODE_SPACE.width || y * down >= NODE_SPACE.height);
+  const tallest = scale * 1.25;
+  for (let across = scale; across < scale * 3; across += 0.02) {
+    for (let down = scale; down <= tallest; down += 0.02) if (fits(across, down)) return { across, down };
+  }
+  return { across: scale, down: scale };
+}
+
 // Fits the game's own node positions onto the page.
 function treeLayout(tree, scale) {
+  const { across, down } = stretchToFit(tree.nodes, scale);
   const xs = tree.nodes.map(node => node.x);
   const ys = tree.nodes.map(node => node.y);
   const left = Math.min(...xs) - 60;
   const top = Math.min(...ys) - 50;
   return {
-    width: (Math.max(...xs) - left + 150) * scale,
-    height: (Math.max(...ys) - top + 90) * scale,
-    position: node => ({ x: (node.x - left) * scale + 45, y: (node.y - top) * scale + 20 }),
+    width: (Math.max(...xs) - left + 150) * across,
+    height: (Math.max(...ys) - top + 90) * down,
+    position: node => ({ x: (node.x - left) * across + 45, y: (node.y - top) * down + 20 }),
   };
 }
 
@@ -5180,14 +5439,42 @@ function scoreGuide() {
       ${note(`Each bar is roughly how much damage the weapon does compared with the best one in the game. Mobility compares
         dodging instead.`)}
       <ul>${meanings.join("")}</ul>
-      <p><b>A 5 isn't bad.</b> It's half of the very best, and a weapon with 5s everywhere is a jack of all trades. Check the
-        top row of the table too: if your class's best is a 6, a 5 is a great pick.</p>
+      <p><b>A 5 isn't bad.</b> It's half of the very best, and a weapon with 5s everywhere is a jack of all trades. Click
+        a heading to see the best your class can use: if that's a 6, a 5 is a great pick.</p>
     </div>`;
 }
 
+// What each heading sorts by. When two weapons tie on a score, the exact damage behind it decides.
+const SORTS = {
+  ...Object.fromEntries(RATING_NAMES.map(name => [name, (weapon, rating) => [rating.score[name], rating.raw[name]]])),
+  Dodges: weapon => [Math.floor((weapon.dodge?.[0] || 0) + 1e-6)],
+  "Carapace burst": (weapon, rating) => [rating.burst],
+  Stamina: weapon => [weapon.stam || 0],
+  "Clip / reserve": weapon => [Math.floor(weapon.clip + 1e-6), Math.floor(weapon.res + 1e-6)],
+};
+
+function compareLists(a, b) {
+  const index = a.findIndex((value, i) => value !== b[i]);
+  return index < 0 ? 0 : a[index] - b[index];
+}
+
+function sortHeading(name, sort) {
+  const direction = name === sort ? (view.worstFirst ? "up" : "down") : "";
+  const title = direction === "down" ? "Click for worst first" : "Click for best first";
+  return `<button class="sort ${direction}" data-sort="${escapeHtml(name)}" title="${title}">${escapeHtml(name)}</button>`;
+}
+
+function starButton(weapon, isOn) {
+  const title = isOn ? "Remove from favourites" : "Favourite: keep it at the top";
+  return `<button class="star ${isOn ? "on" : ""}" data-star="${escapeHtml(weapon.id)}" title="${title}"
+    aria-pressed="${isOn}">${isOn ? "★" : "☆"}</button>`;
+}
+
 function cheatSheetPage() {
-  const { slot, sort, search } = view;
+  const { slot, search } = view;
   const isRanged = slot === "ranged";
+  const columns = [...RATING_NAMES, "Dodges", "Carapace burst", isRanged ? "Clip / reserve" : "Stamina"];
+  const sort = columns.includes(view.sort) ? view.sort : columns[0];
   const ratings = ratingsOrWait(slot);
   if (!ratings) return note("Trying every weapon with every perk and blessing...");
   const rating = weapon => ratings[weapon.id];
@@ -5200,21 +5487,20 @@ function cheatSheetPage() {
         .join(" ");
     return searchable.toLowerCase().includes(search.toLowerCase());
   };
+  // Favourites stay on top whatever you sort or search by, so you can compare other weapons with them.
+  const favourites = favouriteWeapons.read();
+  const isFavourite = weapon => favourites.includes(weapon.id);
   const weapons = weaponsFor(slot, build.cls)
-    .sort((a, b) => rating(b).score[sort] - rating(a).score[sort] || rating(b).raw[sort] - rating(a).raw[sort])
-    .filter(matches);
-
-  // Your class's number one in each column, whatever you're searching for.
-  const classWeapons = weaponsFor(slot, build.cls);
-  const bestAt = name => classWeapons.reduce((a, b) => (rating(b).raw[name] > rating(a).raw[name] ? b : a));
-  const bestRow = [
-    `<b>Best in the game</b><br>${escapeHtml(currentClass().name)}`,
-    ...RATING_NAMES.map(name => `<small>${escapeHtml(weaponName(bestAt(name)))}</small>`),
-    ...["", "", "", ""],
-  ];
+    .filter(weapon => !view.ignoreMeta || !isMeta(weapon))
+    .sort((a, b) => {
+      if (isFavourite(a) !== isFavourite(b)) return isFavourite(a) ? -1 : 1;
+      const difference = compareLists(SORTS[sort](a, rating(a)), SORTS[sort](b, rating(b)));
+      return view.worstFirst ? difference : -difference;
+    })
+    .filter(weapon => isFavourite(weapon) || matches(weapon));
 
   const rows = weapons.map(weapon => [
-    `<b>${escapeHtml(weapon.family)}</b><br>${escapeHtml(`${weapon.pattern || ""} ${weapon.mark || ""}`)}`,
+    `${starButton(weapon, isFavourite(weapon))}<b>${escapeHtml(weapon.family)}</b><br>${escapeHtml(`${weapon.pattern || ""} ${weapon.mark || ""}`)}`,
     ...RATING_NAMES.map(name => scoreBadge(rating(weapon).score[name], peakText(rating(weapon).peaks[name]))),
     weapon.dodge ? whole(Math.floor(weapon.dodge[0] + 1e-6)) : "–",
     rating(weapon).burst ? whole(rating(weapon).burst) : "–",
@@ -5236,22 +5522,17 @@ function cheatSheetPage() {
           slot,
         ),
       )}
-      <label>Best at ${dropdown(
-        "v.sort",
-        optionList(
-          RATING_NAMES.map(name => [name, name]),
-          sort,
-        ),
-      )}</label>
       <input type="search" placeholder="Find a weapon or blessing" value="${escapeHtml(search)}" data-setting="search">
+      ${viewSwitch("ignoreMeta", "Ignore meta")}
     </div>
     ${note(`${weapons.length} ${slot} weapons ${escapeHtml(currentClass().name)} can equip, scored 1 to 10 against every ${slot}
-      weapon in the game, other classes' included. A 10 means nothing beats it by more than about 5%. Each score is that
+      weapon in the game, other classes' included${view.ignoreMeta ? `, except the ${META_FAMILIES[slot]}` : ""}. A 10 means nothing beats it by more than about 5%. Each score is that
       weapon's damage at its best: built for exactly that armour, with its best perks, blessings and special mode, every bonus
-      running. <b>Hover or tap a score to see the build.</b>`)}
+      running. <b>Hover or tap a score to see the build, and click a
+      heading to sort by it. Star a weapon to keep it at the top.</b>`)}
     ${note(isRanged ? RANGED_SCORING : MELEE_SCORING)}
     ${scoreGuide()}
-    ${table(["Weapon", ...RATING_NAMES, "Dodges", "Carapace burst", isRanged ? "Clip / reserve" : "Stamina", ""], [bestRow, ...rows])}
+    <div class="sortable">${table(["Weapon", ...columns.map(name => sortHeading(name, sort)), ""], rows)}</div>
     ${blessingLists(weapons)}
     ${perkList(`<b>${isRanged ? "Ranged" : "Melee"} perks</b>`, slot)}
     ${perkList("<b>Curio perks</b> (same for every class)", "gadget")}`;
@@ -5347,6 +5628,8 @@ const view = {
   // Cheat sheet
   slot: "melee",
   sort: "Infested",
+  worstFirst: false,
+  ignoreMeta: false,
   search: "",
 };
 
@@ -5381,6 +5664,30 @@ const savedBuilds = {
   },
 };
 
+// Starred weapons on the cheat sheet. The copy in memory is for windows that can't save.
+const favouriteWeapons = {
+  list: null,
+  read() {
+    if (this.list) return this.list;
+    try {
+      const saved = JSON.parse(localStorage.dtFavourites || "[]");
+      this.list = Array.isArray(saved) ? saved : [];
+    } catch {
+      this.list = [];
+    }
+    return this.list;
+  },
+  toggle(id) {
+    const list = this.read();
+    this.list = list.includes(id) ? list.filter(other => other !== id) : [...list, id];
+    try {
+      localStorage.dtFavourites = JSON.stringify(this.list);
+    } catch {
+      // Still works until the page closes.
+    }
+  },
+};
+
 function rememberCurrentBuild() {
   try {
     localStorage.dtLast = JSON.stringify(build);
@@ -5393,7 +5700,7 @@ function rememberCurrentBuild() {
 
 // Trying every build takes a second or two, so pages show up first and get their scores right after.
 function ratingsOrWait(slot) {
-  if (areRatingsReady(slot)) return weaponRatings(slot);
+  if (areRatingsReady(slot)) return view.ignoreMeta ? scoredWithoutMeta(weaponRatings(slot)) : weaponRatings(slot);
   setTimeout(() => {
     if (areRatingsReady(slot)) return;
     weaponRatings(slot);
@@ -5642,13 +5949,20 @@ document.addEventListener("click", ({ target }) => {
   if (score?.title) showScoreBuild(score);
   const button = target.closest("button");
   if (!button) return;
-  const { tab, weapon, node, stimm, action, combo } = button.dataset;
+  const { tab, weapon, node, stimm, action, combo, sort, star } = button.dataset;
 
   if (tab) {
     view.tab = tab;
     draw();
   } else if (weapon) {
     useWeapon(weapon);
+  } else if (star) {
+    favouriteWeapons.toggle(star);
+    draw();
+  } else if (sort) {
+    view.worstFirst = sort === view.sort && !view.worstFirst;
+    view.sort = sort;
+    draw();
   } else if (combo) {
     view.combo.push(combo);
     draw();

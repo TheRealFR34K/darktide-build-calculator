@@ -244,7 +244,6 @@ function openWithThrow(weapon, combo, rival) {
     critChance: action.cc || 0,
     windup: 0,
     time: action.tt / action.ts,
-    isThrown: true,
   };
   return { ...combo, opener, label: `Throw, then ${combo.label.toLowerCase()}` };
 }
@@ -259,13 +258,14 @@ function damageInOpenings(weapon, attack, stats, rival, hit) {
     return amounts.get(swing);
   };
 
-  const { opener, swings } = attack;
+  // Every opening is a fresh start, so it begins with the combo's first swings and not the part that repeats.
+  const { opener, leadIn = [], swings } = attack;
+  const fromTheTop = [...leadIn, ...swings];
   const openings = openingsByArmour[rival.armour];
   const longest = Math.max(...openings.map(opening => opening.seconds));
-  // A powered hit or riposte replaces the combo's first swing. A throw comes before it.
-  const opened = opener && [opener, ...swings.slice(opener.isThrown ? 0 : 1)];
-  const hits = hitsInTime(weapon, stats, opened || swings, swings, longest);
-  const plainHits = weapon.specialCooldown && hitsInTime(weapon, stats, swings, swings, longest);
+  const opened = opener && [opener, ...fromTheTop];
+  const hits = hitsInTime(weapon, stats, opened || fromTheTop, swings, longest);
+  const plainHits = weapon.specialCooldown && hitsInTime(weapon, stats, fromTheTop, swings, longest);
 
   const damageBy = (landed, seconds) =>
     landed.filter(({ freeAt }) => freeAt <= seconds).reduce((total, { swing }) => total + damageOf(swing), 0);
@@ -305,10 +305,13 @@ const hitDelay = (weapon, { action }) => (weapon.acts[action].ds || 0) / weapon.
 // For specials that last one swing: open with a powered hit, then carry on with the normal combo.
 function openWithSpecial(weapon, combo) {
   const special = comboStep(weapon, comboStart(weapon), "special");
-  const first = special && comboStep(weapon, special.state, combo.input.replace("_attack", ""));
+  const input = combo.input.replace("_attack", "");
+  const first = special && comboStep(weapon, special.state, input);
   if (!special?.step.powersUp || !first?.step.isPowered) return null;
   const opener = { ...poweredSwing(weapon, first.step), time: first.step.windup + first.step.after };
-  return { ...combo, opener, isPowered: true, label: `${combo.label}, powered first hit` };
+  const label = `${combo.label}, powered first hit`;
+  const rest = extraCombo(weapon, label, [input], first.state);
+  return rest && { ...combo, ...rest, opener, isPowered: true, after: first.state };
 }
 
 // Flamers and the fire staff set things alight without any blessing.
@@ -333,7 +336,10 @@ function openWithRiposte(weapon, combo) {
     windup: 0,
     time: timeUntilNext(riposte, "start_attack"),
   };
-  return { ...combo, opener, label: `Parry riposte, then ${combo.label.toLowerCase()}` };
+  const label = `Parry riposte, then ${combo.label.toLowerCase()}`;
+  const state = { windup: riposte.c.start_attack?.[0], last: name, isPowered: false };
+  const rest = extraCombo(weapon, label, [combo.input.replace("_attack", "")], state);
+  return rest && { ...combo, ...rest, opener, after: state };
 }
 
 /* ---- Every other way to use a melee weapon ---- */
@@ -345,11 +351,19 @@ const EXTRA_COMBOS = {
   "Push attacks": ["push", "follow"],
 };
 
-// Repeats some inputs until the weapon is back where it was, and returns the part that loops.
-function extraCombo(weapon, label, inputs) {
+// Repeats some inputs until the weapon is back where it was. Returns the part that loops, and the swings before it.
+// The intro is done once, before any of it.
+function extraCombo(weapon, label, inputs, start = comboStart(weapon), intro = []) {
   const rounds = [];
   const seen = [];
-  let state = comboStart(weapon);
+  const opening = [];
+  let state = start;
+  for (const input of intro) {
+    const next = comboStep(weapon, state, input);
+    if (!next) return null;
+    opening.push(next.step);
+    state = next.state;
+  }
   while (!seen.includes(JSON.stringify(state))) {
     seen.push(JSON.stringify(state));
     const steps = [];
@@ -362,19 +376,94 @@ function extraCombo(weapon, label, inputs) {
     }
     rounds.push(steps);
   }
-  const loop = rounds.slice(seen.indexOf(JSON.stringify(state))).flat();
+  const loopStart = seen.indexOf(JSON.stringify(state));
+  const before = [...opening, ...rounds.slice(0, loopStart).flat()];
+  const loop = rounds.slice(loopStart).flat();
 
   // Steps that do no damage, like powering up, just make the next hit take longer.
   const swings = [];
   let waited = 0;
-  for (const step of [...loop, ...loop]) {
+  for (const step of [...before, ...loop, ...loop]) {
     waited += step.before;
     if (!step.profile) continue;
     swings.push({ ...swingFrom(weapon, step), time: waited });
     waited = 0;
   }
   if (!swings.length) return null;
-  return { label, isCombo: true, swings: countRecoveryAfter(swings.slice(swings.length / 2)) };
+  const perLoop = loop.filter(step => step.profile).length;
+  if (!perLoop) return null;
+  const leadIn = countRecoveryAfter(swings).slice(0, swings.length - 2 * perLoop);
+  return { label, isCombo: true, leadIn, swings: countRecoveryAfter(swings.slice(-perLoop)) };
+}
+
+/* ---- Mixing lights, heavies and special attacks ---- */
+
+const MIX_LENGTH = 3;
+
+// Every order of up to three inputs that isn't the same input over and over.
+function mixedOrders(inputs) {
+  let orders = [[]];
+  const all = [];
+  for (let length = 1; length <= MIX_LENGTH; length++) {
+    orders = orders.flatMap(order => inputs.map(input => [...order, input]));
+    all.push(...orders.filter(order => new Set(order).size > 1));
+  }
+  return all;
+}
+
+const mixCache = new WeakMap();
+
+// Every mix from each place a fight can start: fresh, with the special on, or after a push attack, powered hit or parry.
+function mixesOf(weapon) {
+  if (!mixCache.has(weapon)) mixCache.set(weapon, {});
+  const byClass = mixCache.get(weapon);
+  return (byClass[build.cls] ??= findMixes(weapon));
+}
+
+function findMixes(weapon) {
+  const fresh = comboStart(weapon);
+  const special = comboStep(weapon, fresh, "special");
+  const starts = [{ name: "", state: fresh }];
+  starts.push({ name: "Push attack, then ", state: fresh, intro: ["push", "follow"], isOpening: true });
+  if (special?.step.powersUp && !weapon.oneSwing) {
+    starts.push({ name: "Special on: ", state: special.state, isPowered: true });
+    const intro = ["push", "follow"];
+    starts.push({ name: "Special on: push attack, then ", state: special.state, isPowered: true, intro, isOpening: true });
+  }
+  const lightCombo = { label: "Light combo", input: "light_attack" };
+  const parry = openWithRiposte(weapon, lightCombo);
+  if (parry) starts.push({ name: "Parry riposte, then ", state: parry.after, opener: parry.opener, isOpening: true });
+  if (special?.step.powersUp && weapon.oneSwing) {
+    for (const input of ["light", "heavy"]) {
+      const powered = openWithSpecial(weapon, { label: "", input: `${input}_attack` });
+      if (!powered) continue;
+      const { opener, after } = powered;
+      starts.push({ name: `Powered ${input}, then `, state: after, opener, isPowered: true, isOpening: true });
+    }
+  }
+
+  const inputs = special && !special.step.powersUp ? ["light", "heavy", "special"] : ["light", "heavy"];
+  return starts.map(({ name, state, intro, opener, isPowered, isOpening }) => {
+    // After an opener, plain lights or heavies are worth a try too. Parries and powered hits already have those.
+    const orders = [...(intro ? [["light"], ["heavy"]] : []), ...mixedOrders(inputs)];
+    const mixes = orders.map(order => {
+      const label = name + order.join(", ");
+      const mix = extraCombo(weapon, label[0].toUpperCase() + label.slice(1), order, state, intro);
+      return mix && { ...mix, ...(opener && { opener }), ...(isPowered && { isPowered }) };
+    });
+    return { isOpening, mixes: mixes.filter(Boolean) };
+  });
+}
+
+// The best mix from each start. Only those get every perk and blessing tried on them.
+function bestMixes(weapon, rival) {
+  return mixesOf(weapon)
+    .filter(({ isOpening }) => rival.crowd === 1 || !isOpening)
+    .map(({ mixes }) => {
+      const damages = mixes.map(mix => damageWith(weapon, mix, rival, []));
+      return mixes[damages.indexOf(Math.max(...damages))];
+    })
+    .filter(Boolean);
 }
 
 function swingFrom(weapon, step) {
@@ -418,7 +507,11 @@ function everyAttack(weapon, attacks, rival) {
       : attacks;
     return [...shots, ...gunMelee(weapon)];
   }
-  const extras = Object.entries(EXTRA_COMBOS).map(([label, inputs]) => extraCombo(weapon, label, inputs));
+  // Pushing costs stamina, so you can't do it all the way through a horde.
+  const extras = Object.entries(EXTRA_COMBOS)
+    .filter(([, inputs]) => rival.crowd === 1 || !inputs.includes("push"))
+    .map(([label, inputs]) => extraCombo(weapon, label, inputs));
+  extras.push(...bestMixes(weapon, rival));
   const plain = attacks.filter(attack => !attack.isPowered);
   if (rival.crowd > 1) {
     const withBlasts = combo => ({ ...combo, isCharged: true, label: `${combo.label}, blasts when charged` });

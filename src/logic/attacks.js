@@ -31,11 +31,11 @@ function meleeCombos(weapon) {
     ["light_attack", "Light combo"],
     ["heavy_attack", "Heavy combo"],
   ]) {
-    const steps = comboSteps(weapon.acts, input, false);
-    if (!steps.length) continue;
+    const plain = comboSteps(weapon.acts, input, false);
+    if (!plain.loop.length) continue;
 
-    const withProfile = (kind, from = steps) =>
-      from.map(({ profiles, ...step }) => ({
+    const withProfile = (kind, steps) =>
+      steps.map(({ profiles, ...step }) => ({
         ...step,
         profile: profiles.find(p => p.l === kind) || profiles.find(p => p.l === "hit") || profiles[0],
         blast: kind === "powered" ? profiles.find(p => p.l === POWER_BLAST) : undefined,
@@ -43,15 +43,23 @@ function meleeCombos(weapon) {
         saw: sawOf(weapon.acts[step.action], kind === "powered"),
       }));
 
-    combos.push({ label, input, isCombo: true, swings: withProfile("hit") });
+    // The swings before a combo starts repeating are its lead-in.
+    const bothParts = (kind, { leadIn, loop }) => ({
+      leadIn: withProfile(kind, leadIn),
+      swings: withProfile(kind, loop),
+    });
+    combos.push({ label, input, isCombo: true, ...bothParts("hit", plain) });
     const hasOwnInputs = !!weapon.acts.action_wield?.c.start_attack_special;
-    const swings = weapon.oneSwing
+    const { leadIn, swings } = weapon.oneSwing
       ? repoweredSwings(weapon, input.replace("_attack", ""))
-      : withProfile("powered", comboSteps(weapon.acts, input, true, hasOwnInputs ? "_special" : ""));
-    const isDifferent = swings.some((swing, index) => swing.profile !== combos.at(-1).swings[index]?.profile);
+      : bothParts("powered", comboSteps(weapon.acts, input, true, hasOwnInputs ? "_special" : ""));
+    const normal = combos.at(-1);
+    const isDifferent =
+      swings.some((swing, index) => swing.profile !== normal.swings[index]?.profile) ||
+      leadIn.some((swing, index) => swing.profile !== normal.leadIn[index]?.profile);
     if (swings.length && isDifferent) {
       const how = weapon.oneSwing ? ", powering up every swing" : ", special on";
-      combos.push({ label: label + how, input, isCombo: true, isPowered: true, swings });
+      combos.push({ label: label + how, input, isCombo: true, isPowered: true, leadIn, swings });
     }
   }
   return combos;
@@ -68,7 +76,8 @@ function sawOf(action, isPowered) {
 
 // For specials that only last one swing: special, swing, special, swing, until it loops.
 function repoweredSwings(weapon, input) {
-  if (!weapon.repower) return [];
+  const none = { leadIn: [], swings: [] };
+  if (!weapon.repower) return none;
 
   const swings = [];
   const seen = [];
@@ -76,12 +85,15 @@ function repoweredSwings(weapon, input) {
   while (true) {
     const special = comboStep(weapon, state, "special");
     const swing = special && comboStep(weapon, special.state, input);
-    if (!swing?.step.isPowered) return [];
+    if (!swing?.step.isPowered) return none;
 
     const next = { ...poweredSwing(weapon, swing.step), time: special.step.before + swing.step.before };
     // The very first swing has nothing to recover from, so its time comes from the second go.
     const loopStart = seen.indexOf(next.action);
-    if (loopStart >= 0) return countRecoveryAfter([next, ...swings.slice(loopStart + 1)]);
+    if (loopStart >= 0) {
+      const loop = [next, ...swings.slice(loopStart + 1)];
+      return { leadIn: countRecoveryAfter([...swings, next]).slice(0, loopStart), swings: countRecoveryAfter(loop) };
+    }
     seen.push(next.action);
     swings.push(next);
     state = swing.state;
@@ -123,7 +135,7 @@ function countRecoveryAfter(swings) {
 // Where an input leads. Some weapons chain differently while their special is on.
 const followUp = (action, input, isSpecialOn) => (isSpecialOn && action?.on?.[input]) || action?.c[input];
 
-// Follows windup -> attack -> next windup until it loops, and returns the part that repeats.
+// Follows windup -> attack -> next windup until it loops. Returns the part that repeats, and the swings before it.
 // One sword has separate inputs for its special swings, which all end in "_special".
 function comboSteps(actions, plainInput, isSpecialOn, ending = "") {
   const input = plainInput + ending;
@@ -150,7 +162,8 @@ function comboSteps(actions, plainInput, isSpecialOn, ending = "") {
   }
 
   const loopStart = windups.indexOf(windup);
-  return loopStart > 0 && loopStart < steps.length ? steps.slice(loopStart) : steps;
+  const repeats = loopStart > 0 && loopStart < steps.length;
+  return repeats ? { leadIn: steps.slice(0, loopStart), loop: steps.slice(loopStart) } : { leadIn: [], loop: steps };
 }
 
 function firstWindup(actions, input) {

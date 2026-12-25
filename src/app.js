@@ -54,6 +54,8 @@ const view = {
   // Cheat sheet
   slot: "melee",
   sort: "Infested",
+  worstFirst: false,
+  ignoreMeta: false,
   search: "",
 };
 
@@ -88,6 +90,30 @@ const savedBuilds = {
   },
 };
 
+// Starred weapons on the cheat sheet. The copy in memory is for windows that can't save.
+const favouriteWeapons = {
+  list: null,
+  read() {
+    if (this.list) return this.list;
+    try {
+      const saved = JSON.parse(localStorage.dtFavourites || "[]");
+      this.list = Array.isArray(saved) ? saved : [];
+    } catch {
+      this.list = [];
+    }
+    return this.list;
+  },
+  toggle(id) {
+    const list = this.read();
+    this.list = list.includes(id) ? list.filter(other => other !== id) : [...list, id];
+    try {
+      localStorage.dtFavourites = JSON.stringify(this.list);
+    } catch {
+      // Still works until the page closes.
+    }
+  },
+};
+
 function rememberCurrentBuild() {
   try {
     localStorage.dtLast = JSON.stringify(build);
@@ -100,7 +126,7 @@ function rememberCurrentBuild() {
 
 // Trying every build takes a second or two, so pages show up first and get their scores right after.
 function ratingsOrWait(slot) {
-  if (areRatingsReady(slot)) return weaponRatings(slot);
+  if (areRatingsReady(slot)) return view.ignoreMeta ? scoredWithoutMeta(weaponRatings(slot)) : weaponRatings(slot);
   setTimeout(() => {
     if (areRatingsReady(slot)) return;
     weaponRatings(slot);
@@ -349,13 +375,20 @@ document.addEventListener("click", ({ target }) => {
   if (score?.title) showScoreBuild(score);
   const button = target.closest("button");
   if (!button) return;
-  const { tab, weapon, node, stimm, action, combo } = button.dataset;
+  const { tab, weapon, node, stimm, action, combo, sort, star } = button.dataset;
 
   if (tab) {
     view.tab = tab;
     draw();
   } else if (weapon) {
     useWeapon(weapon);
+  } else if (star) {
+    favouriteWeapons.toggle(star);
+    draw();
+  } else if (sort) {
+    view.worstFirst = sort === view.sort && !view.worstFirst;
+    view.sort = sort;
+    draw();
   } else if (combo) {
     view.combo.push(combo);
     draw();

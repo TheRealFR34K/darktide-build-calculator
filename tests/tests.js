@@ -16,6 +16,8 @@ function runTests(damageCases, { skipKnownNumbers = false } = {}) {
   testEveryCombo(check);
   if (!skipKnownNumbers) testPeaks(check);
   if (!skipKnownNumbers) testThunderHammers(check);
+  testTreeLayout(check);
+  testLeadIns(check);
   testAlternateModes(check, isClose);
   if (!skipKnownNumbers) testSpecialEffects(check);
   if (!skipKnownNumbers) testComboTiming(check, isClose);
@@ -354,6 +356,20 @@ function testTalentRules(check) {
   }
 }
 
+// No two boxes in a talent tree may touch.
+function testTreeLayout(check) {
+  for (const [classId, tree] of Object.entries(GAME.classes)) {
+    for (const [name, part, scale] of [["talents", tree, 0.82], ["stimm lab", tree.stim, 1.15]]) {
+      if (!part) continue;
+      const places = part.nodes.map(treeLayout(part, scale).position);
+      const touching = places.filter((a, index) =>
+        places.slice(index + 1).some(b => Math.abs(a.x - b.x) < 90 && Math.abs(a.y - b.y) < 48),
+      );
+      check(!touching.length, `Tree page: ${classId} ${name} has ${touching.length} boxes touching`);
+    }
+  }
+}
+
 // Draws every page for every class, empty and with everything on, looking for broken text.
 // Weapons with two modes have to keep them apart, and scores have to use the best build.
 function testPeaks(check) {
@@ -372,25 +388,91 @@ function testPeaks(check) {
       check(Math.max(...scores) === 10 && Math.min(...scores) >= 1, `Scores: ${slot} ${name} isn't 1 to 10`);
     }
   }
-  // The top row names the best your class can use, whatever is in the search box.
-  for (const classId of Object.keys(GAME.classes)) {
-    useBuild(classId, { diff: DIFFICULTIES.at(-1).id });
-    for (const slot of ["melee", "ranged"]) {
-      weaponRatings(slot);
-      Object.assign(view, { slot, sort: "Flak", search: "nothing is called this" });
-      const [topRow] = cheatSheetPage().split("<b>Best in the game</b>")[1].split("</tr>");
-      const usable = weaponsFor(slot, classId).map(weapon => escapeHtml(weaponName(weapon)));
-      const named = [...topRow.matchAll(/<small>(.*?)<\/small>/g)].map(match => match[1]);
-      check(topRow.startsWith(`<br>${escapeHtml(currentClass().name)}`), `Scores: ${classId}'s top row has the wrong class`);
-      check(named.length === RATING_NAMES.length, `Scores: ${classId} ${slot} top row has ${named.length} weapons`);
-      check(named.every(name => usable.includes(name)), `Scores: ${classId} ${slot} top row has a weapon they can't use`);
+  // Every heading sorts, best first, and flips on a second click.
+  for (const slot of ["melee", "ranged"]) {
+    Object.assign(view, { slot, search: "" });
+    const ratings = weaponRatings(slot);
+    const headings = [...cheatSheetPage().matchAll(/data-sort="(.*?)"/g)].map(match => match[1]);
+    check(headings.length === RATING_NAMES.length + 3, `Sorting: ${slot} has ${headings.length} headings to click`);
+    for (const sort of headings) {
+      for (const worstFirst of [false, true]) {
+        Object.assign(view, { sort, worstFirst });
+        const shown = [...cheatSheetPage().matchAll(/data-weapon="(.*?)"/g)].map(match => baseWeapons[match[1]]);
+        const values = shown.map(weapon => SORTS[sort](weapon, ratings[weapon.id]));
+        const inOrder = values.every((value, i) => !i || compareLists(value, values[i - 1]) * (worstFirst ? 1 : -1) >= 0);
+        check(inOrder && shown.length > 1, `Sorting: ${slot} by ${sort} is out of order`);
+      }
     }
   }
-  Object.assign(view, { slot: "melee", search: "" });
+  Object.assign(view, { slot: "melee", search: "", sort: "Infested", worstFirst: false });
   useBuild("veteran", { diff: DIFFICULTIES.at(-1).id });
   const axe = weaponRatings("melee").combataxe_p2_m1;
   const blessings = axe.peaks.Infested.blessings.map(blessing => blessing.name);
   check(blessings.includes("Brutal Momentum"), `Scores: a Tactical Axe for hordes picked ${blessings}`);
+}
+
+// The Mk X Relic Blade opens with two overhead chops, then sweeps. Openings have to start with the chops.
+function testLeadIns(check) {
+  const relic = baseWeapons.powersword_2h_p1_m1;
+  const heavy = attacksOf(relic).find(attack => attack.label === "Heavy combo, special on");
+  const names = swings => swings.map(swing => swing.action).join();
+  check(names(heavy.leadIn) === "action_heavy_1,action_heavy_2", `Relic Blade starts with ${names(heavy.leadIn)}`);
+  check(names(heavy.swings) === "action_heavy_3,action_heavy_4", `Relic Blade repeats ${names(heavy.swings)}`);
+  useBuild("zealot", { diff: DIFFICULTIES.at(-1).id });
+  // After a parry, the next swings have to be the ones the game chains to.
+  const sword = baseWeapons.combatsword_p3_m1;
+  if (sword) {
+    const light = attacksOf(sword).find(attack => attack.label === "Light combo");
+    const parry = openWithRiposte(sword, light);
+    const next = sword.acts[sword.acts[parry.opener.action].c.start_attack[0]].c.light_attack[0];
+    check([...parry.leadIn, ...parry.swings][0].action === next, `After a parry comes ${next}`);
+  }
+  // Every swing has to land before the next one starts, and hordes can't be pushed forever.
+  for (const weapon of GAME.weapons.filter(option => option.slot === "melee")) {
+    for (const mix of mixesOf(weapon).flatMap(({ mixes }) => mixes)) {
+      const tooFast = [...mix.leadIn, ...mix.swings].find(
+        swing => weapon.acts[swing.action].k === "sweep" && swing.time < swing.windup + hitDelay(weapon, swing) - 1e-6,
+      );
+      check(!tooFast, `${weaponName(weapon)}: ${mix.label} cancels ${tooFast?.action} before it hits`);
+    }
+    const horde = rivals().find(rival => rival.crowd > 1);
+    const pushes = bestMixes(weapon, horde).some(mix => /push/i.test(mix.label));
+    check(!pushes, `${weaponName(weapon)} pushes its way through a horde`);
+  }
+
+  // Ignoring the meta hides Duelling Swords and the Meltagun, and lets something else set the 10s. Nobody's score drops.
+  for (const slot of ["melee", "ranged"]) {
+    const normalRatings = weaponRatings(slot);
+    const fairRatings = scoredWithoutMeta(normalRatings);
+    const others = Object.keys(fairRatings).filter(id => !isMeta(baseWeapons[id]));
+    for (const name of RATING_NAMES) {
+      check(others.some(id => fairRatings[id].score[name] === 10), `Ignoring the meta: no ${slot} 10 for ${name}`);
+      const dropped = others.filter(id => fairRatings[id].score[name] < normalRatings[id].score[name]);
+      check(!dropped.length, `Ignoring the meta: ${dropped} dropped at ${name}`);
+    }
+    useBuild("veteran", { diff: DIFFICULTIES.at(-1).id });
+    const metaShown = () =>
+      [...cheatSheetPage().matchAll(/data-weapon="(.*?)"/g)].filter(match => isMeta(baseWeapons[match[1]])).length;
+    weaponRatings(slot);
+    Object.assign(view, { slot, search: "", ignoreMeta: true });
+    check(metaShown() === 0, `Ignoring the meta still shows it in ${slot}`);
+    view.ignoreMeta = false;
+    check(metaShown() > 0, `The ${slot} meta doesn't come back`);
+    useBuild("zealot", { diff: DIFFICULTIES.at(-1).id });
+  }
+
+  // A starred weapon goes to the top, even when the search doesn't match it.
+  const before = favouriteWeapons.read();
+  favouriteWeapons.list = [relic.id];
+  Object.assign(view, { slot: "melee", search: "thunder hammer" });
+  const shown = [...cheatSheetPage().matchAll(/data-weapon="(.*?)"/g)].map(match => match[1]);
+  check(shown[0] === relic.id && shown.length > 1, "Favourites: a starred weapon isn't at the top");
+  favouriteWeapons.list = before;
+  view.search = "";
+
+  const flak = rivals().find(rival => rival.name === "Flak");
+  const chops = damageWith(relic, heavy, flak, []);
+  check(chops > damageWith(relic, { ...heavy, leadIn: [] }, flak, []), "Relic Blade's chops don't help against Flak");
 }
 
 // A powered Thunder Hammer hits much harder on enemies that stop the swing, and tough enemies are what it's for.

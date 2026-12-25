@@ -58,7 +58,33 @@ function rateEveryWeapon(slot) {
 }
 
 // 10 is the best there is, or within 5% of it. 5 is about half as good as the best.
-function scoreAgainstBest(ratings, name) {
-  const best = Math.max(...ratings.map(rating => rating.raw[name]));
-  for (const rating of ratings) rating.score[name] = Math.max(1, Math.round((10 * rating.raw[name]) / best));
+function scoreAgainstBest(ratings, name, rivals = ratings) {
+  const best = Math.max(...rivals.map(rating => rating.raw[name]));
+  for (const rating of ratings) {
+    rating.score[name] = Math.min(10, Math.max(1, Math.round((10 * rating.raw[name]) / best)));
+  }
+}
+
+/* ---- Ignoring the meta: these win so much that they drag everyone else's scores down ---- */
+
+const META_FAMILIES = { melee: "Duelling Sword", ranged: "Meltagun" };
+const isMeta = weapon => weapon.family === META_FAMILIES[weapon.slot];
+
+const withoutMetaCache = new WeakMap();
+
+// The same ratings, scored against the best weapon that isn't meta.
+function scoredWithoutMeta(ratings) {
+  if (!withoutMetaCache.has(ratings)) {
+    const copies = Object.fromEntries(Object.entries(ratings).map(([id, rating]) => [id, { ...rating, score: {} }]));
+    const others = Object.keys(copies).filter(id => !isMeta(baseWeapons[id]));
+    for (const name of RATING_NAMES) {
+      scoreAgainstBest(
+        Object.values(copies),
+        name,
+        others.map(id => copies[id]),
+      );
+    }
+    withoutMetaCache.set(ratings, copies);
+  }
+  return withoutMetaCache.get(ratings);
 }

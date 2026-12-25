@@ -33,14 +33,42 @@ function scoreGuide() {
       ${note(`Each bar is roughly how much damage the weapon does compared with the best one in the game. Mobility compares
         dodging instead.`)}
       <ul>${meanings.join("")}</ul>
-      <p><b>A 5 isn't bad.</b> It's half of the very best, and a weapon with 5s everywhere is a jack of all trades. Check the
-        top row of the table too: if your class's best is a 6, a 5 is a great pick.</p>
+      <p><b>A 5 isn't bad.</b> It's half of the very best, and a weapon with 5s everywhere is a jack of all trades. Click
+        a heading to see the best your class can use: if that's a 6, a 5 is a great pick.</p>
     </div>`;
 }
 
+// What each heading sorts by. When two weapons tie on a score, the exact damage behind it decides.
+const SORTS = {
+  ...Object.fromEntries(RATING_NAMES.map(name => [name, (weapon, rating) => [rating.score[name], rating.raw[name]]])),
+  Dodges: weapon => [Math.floor((weapon.dodge?.[0] || 0) + 1e-6)],
+  "Carapace burst": (weapon, rating) => [rating.burst],
+  Stamina: weapon => [weapon.stam || 0],
+  "Clip / reserve": weapon => [Math.floor(weapon.clip + 1e-6), Math.floor(weapon.res + 1e-6)],
+};
+
+function compareLists(a, b) {
+  const index = a.findIndex((value, i) => value !== b[i]);
+  return index < 0 ? 0 : a[index] - b[index];
+}
+
+function sortHeading(name, sort) {
+  const direction = name === sort ? (view.worstFirst ? "up" : "down") : "";
+  const title = direction === "down" ? "Click for worst first" : "Click for best first";
+  return `<button class="sort ${direction}" data-sort="${escapeHtml(name)}" title="${title}">${escapeHtml(name)}</button>`;
+}
+
+function starButton(weapon, isOn) {
+  const title = isOn ? "Remove from favourites" : "Favourite: keep it at the top";
+  return `<button class="star ${isOn ? "on" : ""}" data-star="${escapeHtml(weapon.id)}" title="${title}"
+    aria-pressed="${isOn}">${isOn ? "★" : "☆"}</button>`;
+}
+
 function cheatSheetPage() {
-  const { slot, sort, search } = view;
+  const { slot, search } = view;
   const isRanged = slot === "ranged";
+  const columns = [...RATING_NAMES, "Dodges", "Carapace burst", isRanged ? "Clip / reserve" : "Stamina"];
+  const sort = columns.includes(view.sort) ? view.sort : columns[0];
   const ratings = ratingsOrWait(slot);
   if (!ratings) return note("Trying every weapon with every perk and blessing...");
   const rating = weapon => ratings[weapon.id];
@@ -53,21 +81,20 @@ function cheatSheetPage() {
         .join(" ");
     return searchable.toLowerCase().includes(search.toLowerCase());
   };
+  // Favourites stay on top whatever you sort or search by, so you can compare other weapons with them.
+  const favourites = favouriteWeapons.read();
+  const isFavourite = weapon => favourites.includes(weapon.id);
   const weapons = weaponsFor(slot, build.cls)
-    .sort((a, b) => rating(b).score[sort] - rating(a).score[sort] || rating(b).raw[sort] - rating(a).raw[sort])
-    .filter(matches);
-
-  // Your class's number one in each column, whatever you're searching for.
-  const classWeapons = weaponsFor(slot, build.cls);
-  const bestAt = name => classWeapons.reduce((a, b) => (rating(b).raw[name] > rating(a).raw[name] ? b : a));
-  const bestRow = [
-    `<b>Best in the game</b><br>${escapeHtml(currentClass().name)}`,
-    ...RATING_NAMES.map(name => `<small>${escapeHtml(weaponName(bestAt(name)))}</small>`),
-    ...["", "", "", ""],
-  ];
+    .filter(weapon => !view.ignoreMeta || !isMeta(weapon))
+    .sort((a, b) => {
+      if (isFavourite(a) !== isFavourite(b)) return isFavourite(a) ? -1 : 1;
+      const difference = compareLists(SORTS[sort](a, rating(a)), SORTS[sort](b, rating(b)));
+      return view.worstFirst ? difference : -difference;
+    })
+    .filter(weapon => isFavourite(weapon) || matches(weapon));
 
   const rows = weapons.map(weapon => [
-    `<b>${escapeHtml(weapon.family)}</b><br>${escapeHtml(`${weapon.pattern || ""} ${weapon.mark || ""}`)}`,
+    `${starButton(weapon, isFavourite(weapon))}<b>${escapeHtml(weapon.family)}</b><br>${escapeHtml(`${weapon.pattern || ""} ${weapon.mark || ""}`)}`,
     ...RATING_NAMES.map(name => scoreBadge(rating(weapon).score[name], peakText(rating(weapon).peaks[name]))),
     weapon.dodge ? whole(Math.floor(weapon.dodge[0] + 1e-6)) : "–",
     rating(weapon).burst ? whole(rating(weapon).burst) : "–",
@@ -89,22 +116,17 @@ function cheatSheetPage() {
           slot,
         ),
       )}
-      <label>Best at ${dropdown(
-        "v.sort",
-        optionList(
-          RATING_NAMES.map(name => [name, name]),
-          sort,
-        ),
-      )}</label>
       <input type="search" placeholder="Find a weapon or blessing" value="${escapeHtml(search)}" data-setting="search">
+      ${viewSwitch("ignoreMeta", "Ignore meta")}
     </div>
     ${note(`${weapons.length} ${slot} weapons ${escapeHtml(currentClass().name)} can equip, scored 1 to 10 against every ${slot}
-      weapon in the game, other classes' included. A 10 means nothing beats it by more than about 5%. Each score is that
+      weapon in the game, other classes' included${view.ignoreMeta ? `, except the ${META_FAMILIES[slot]}` : ""}. A 10 means nothing beats it by more than about 5%. Each score is that
       weapon's damage at its best: built for exactly that armour, with its best perks, blessings and special mode, every bonus
-      running. <b>Hover or tap a score to see the build.</b>`)}
+      running. <b>Hover or tap a score to see the build, and click a
+      heading to sort by it. Star a weapon to keep it at the top.</b>`)}
     ${note(isRanged ? RANGED_SCORING : MELEE_SCORING)}
     ${scoreGuide()}
-    ${table(["Weapon", ...RATING_NAMES, "Dodges", "Carapace burst", isRanged ? "Clip / reserve" : "Stamina", ""], [bestRow, ...rows])}
+    <div class="sortable">${table(["Weapon", ...columns.map(name => sortHeading(name, sort)), ""], rows)}</div>
     ${blessingLists(weapons)}
     ${perkList(`<b>${isRanged ? "Ranged" : "Melee"} perks</b>`, slot)}
     ${perkList("<b>Curio perks</b> (same for every class)", "gadget")}`;

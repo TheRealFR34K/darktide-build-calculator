@@ -60,16 +60,35 @@ function classIconics() {
   </details>`;
 }
 
+// Room for one talent box with a three-line name, and a gap. Matches .node in style.css.
+const NODE_SPACE = { width: 96, height: 52 };
+
+// The game's talents sit closer together than our boxes are wide, so the tree gets stretched until none touch.
+// Taller is better than wider, because you already scroll down.
+function stretchToFit(nodes, scale) {
+  const pairs = nodes.flatMap((a, index) =>
+    nodes.slice(index + 1).map(b => ({ x: Math.abs(a.x - b.x), y: Math.abs(a.y - b.y) })),
+  );
+  const fits = (across, down) =>
+    pairs.every(({ x, y }) => x * across >= NODE_SPACE.width || y * down >= NODE_SPACE.height);
+  const tallest = scale * 1.25;
+  for (let across = scale; across < scale * 3; across += 0.02) {
+    for (let down = scale; down <= tallest; down += 0.02) if (fits(across, down)) return { across, down };
+  }
+  return { across: scale, down: scale };
+}
+
 // Fits the game's own node positions onto the page.
 function treeLayout(tree, scale) {
+  const { across, down } = stretchToFit(tree.nodes, scale);
   const xs = tree.nodes.map(node => node.x);
   const ys = tree.nodes.map(node => node.y);
   const left = Math.min(...xs) - 60;
   const top = Math.min(...ys) - 50;
   return {
-    width: (Math.max(...xs) - left + 150) * scale,
-    height: (Math.max(...ys) - top + 90) * scale,
-    position: node => ({ x: (node.x - left) * scale + 45, y: (node.y - top) * scale + 20 }),
+    width: (Math.max(...xs) - left + 150) * across,
+    height: (Math.max(...ys) - top + 90) * down,
+    position: node => ({ x: (node.x - left) * across + 45, y: (node.y - top) * down + 20 }),
   };
 }
 

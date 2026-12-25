@@ -60,7 +60,9 @@ function comboStep(weapon, state, input) {
     input === "special" &&
     followUp(last || acts.action_wield, "special_action", state.isPowered)?.[0] !== name &&
     !!acts[state.windup];
-  let before = last ? timeUntilNext(last, isFromWindup ? "start_attack" : RECOVER_INTO[input]) : 0;
+  // The game lets you cancel some swings before they land, but then they don't hit anything.
+  const landed = last?.k === "sweep" ? (last.ds || 0) / last.ts : 0;
+  let before = last ? Math.max(landed, timeUntilNext(last, isFromWindup ? "start_attack" : RECOVER_INTO[input])) : 0;
   if (isFromWindup) before += inputTime(acts[state.windup], "special_action");
   let windupTime = 0;
   if (input === "light" || input === "heavy") {
