@@ -630,9 +630,11 @@ function pathTo(tree, target) {
 const rivalsOf = (picked, choices) => choices.filter(node => node !== picked && node.ex === picked.ex);
 
 function isCrossedOut(node) {
-  const page = document.createElement("div");
-  page.innerHTML = talentPage(false);
-  return page.querySelector(`[data-node="${node.id}"]`).classList.contains("blocked");
+  // Read as text, because the tests on GitHub run without a browser.
+  const button = talentPage(false)
+    .split("<button ")
+    .find(part => part.includes(`data-node="${node.id}"`));
+  return /^class="[^"]*\bblocked\b/.test(button);
 }
 
 // Some talents can't go together, and the Sister only has two slots for Acts of Faith.
