@@ -331,7 +331,22 @@ function useWeapon(id) {
   draw();
 }
 
+// Phones can't hover, so tapping a score shows its build under the weapon's name. Tapping it again hides it.
+function showScoreBuild(score) {
+  const cell = score.closest("tr").cells[0];
+  const shown = find(".score-build", cell);
+  const text = `${score.closest("td").dataset.label}: ${score.title}`;
+  shown?.remove();
+  if (shown?.textContent === text) return;
+  const details = document.createElement("small");
+  details.className = "score-build";
+  details.textContent = text;
+  cell.append(details);
+}
+
 document.addEventListener("click", ({ target }) => {
+  const score = target.closest("td .score");
+  if (score?.title) showScoreBuild(score);
   const button = target.closest("button");
   if (!button) return;
   const { tab, weapon, node, stimm, action, combo } = button.dataset;

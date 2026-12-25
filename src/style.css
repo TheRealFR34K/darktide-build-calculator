@@ -234,6 +234,77 @@ th {
   background: var(--red);
 }
 
+.score-guide {
+  max-width: 620px;
+}
+.score-bars {
+  display: grid;
+  grid-template-columns: repeat(10, 1fr);
+  gap: 4px;
+  align-items: end;
+  text-align: center;
+}
+.score-bars i {
+  display: block;
+  margin: 2px 0 4px;
+  background: var(--line);
+  border-radius: 3px 3px 0 0;
+}
+.score-guide ul {
+  margin: 10px 0;
+  padding: 0;
+  list-style: none;
+}
+.score-guide li {
+  margin: 5px 0;
+}
+.score-guide p:last-child {
+  margin: 0;
+}
+
+.score-build {
+  display: block;
+  margin-top: 4px;
+  white-space: pre-line;
+}
+
+/* Phones: one card per row, so nothing runs off the side. */
+@media (max-width: 640px) {
+  .stacks thead {
+    display: none;
+  }
+  .stacks table,
+  .stacks tbody {
+    display: block;
+  }
+  .stacks tr {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(88px, 1fr));
+    gap: 8px 10px;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .stacks td {
+    min-width: 0;
+    padding: 0;
+    overflow-wrap: anywhere;
+    white-space: normal;
+    border: 0;
+  }
+  .stacks td:first-child {
+    grid-column: 1 / -1;
+  }
+  .stacks td:empty {
+    display: none;
+  }
+  .stacks td:not(:first-child)::before {
+    content: attr(data-label);
+    display: block;
+    font-size: 12px;
+    color: var(--muted);
+  }
+}
+
 /* ---- Buff switches ---- */
 
 .switch {

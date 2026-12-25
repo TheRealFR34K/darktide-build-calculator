@@ -372,6 +372,22 @@ function testPeaks(check) {
       check(Math.max(...scores) === 10 && Math.min(...scores) >= 1, `Scores: ${slot} ${name} isn't 1 to 10`);
     }
   }
+  // The top row names the best your class can use, whatever is in the search box.
+  for (const classId of Object.keys(GAME.classes)) {
+    useBuild(classId, { diff: DIFFICULTIES.at(-1).id });
+    for (const slot of ["melee", "ranged"]) {
+      weaponRatings(slot);
+      Object.assign(view, { slot, sort: "Flak", search: "nothing is called this" });
+      const [topRow] = cheatSheetPage().split("<b>Best in the game</b>")[1].split("</tr>");
+      const usable = weaponsFor(slot, classId).map(weapon => escapeHtml(weaponName(weapon)));
+      const named = [...topRow.matchAll(/<small>(.*?)<\/small>/g)].map(match => match[1]);
+      check(topRow.startsWith(`<br>${escapeHtml(currentClass().name)}`), `Scores: ${classId}'s top row has the wrong class`);
+      check(named.length === RATING_NAMES.length, `Scores: ${classId} ${slot} top row has ${named.length} weapons`);
+      check(named.every(name => usable.includes(name)), `Scores: ${classId} ${slot} top row has a weapon they can't use`);
+    }
+  }
+  Object.assign(view, { slot: "melee", search: "" });
+  useBuild("veteran", { diff: DIFFICULTIES.at(-1).id });
   const axe = weaponRatings("melee").combataxe_p2_m1;
   const blessings = axe.peaks.Infested.blessings.map(blessing => blessing.name);
   check(blessings.includes("Brutal Momentum"), `Scores: a Tactical Axe for hordes picked ${blessings}`);

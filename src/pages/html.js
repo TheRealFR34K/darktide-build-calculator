@@ -10,11 +10,18 @@ const dropdown = (field, options) => `<select data-field="${field}">${options}</
 
 const optionList = (pairs, selected) => pairs.map(([value, text]) => option(value, text, selected)).join("");
 
-const table = (headings, rows) => `
-  <div class="table-scroll"><table>
+// On phones, wide tables turn into one card per row, with the headings as labels (see style.css).
+const WIDE_TABLE = 4;
+
+function table(headings, rows) {
+  const labels = headings.map(heading => escapeHtml(heading.replace(/<[^>]*>/g, "")));
+  const cells = row => row.map((cell, index) => `<td data-label="${labels[index] ?? ""}">${cell}</td>`).join("");
+  return `
+  <div class="table-scroll ${headings.length >= WIDE_TABLE ? "stacks" : ""}"><table>
     <thead><tr>${headings.map(heading => `<th>${heading}</th>`).join("")}</tr></thead>
-    <tbody>${rows.map(row => `<tr>${row.map(cell => `<td>${cell}</td>`).join("")}</tr>`).join("")}</tbody>
+    <tbody>${rows.map(row => `<tr>${cells(row)}</tr>`).join("")}</tbody>
   </table></div>`;
+}
 
 const card = (title, body, className = "") => `<section class="card ${className}"><h2>${title}</h2>${body}</section>`;
 

@@ -10,6 +10,34 @@ const MELEE_SCORING = `${HORDE_SCORING} <b>The rest</b> are one tough enemy: you
 const RANGED_SCORING = `${HORDE_SCORING} <b>The rest</b> are damage per second into one enemy's head. Reloading counts.
   ${OTHER_COLUMNS}`;
 
+const SCORE_MEANINGS = [
+  [[8, 9, 10], "One of the best in the game at this."],
+  [[5, 6, 7], "Solid. You can count on it."],
+  [[3, 4], "Gets by. Have a backup plan."],
+  [[1, 2], "Wrong tool. Use your other weapon or your blitz."],
+];
+
+// Shows what each score means, for anyone new.
+function scoreGuide() {
+  const bars = Array.from({ length: 10 }, (_, index) => {
+    const score = index + 1;
+    return `<div><small>${score * 10}%</small><i style="height: ${score * 6}px"></i>${scoreBadge(score)}</div>`;
+  });
+  const meanings = SCORE_MEANINGS.map(
+    ([scores, text]) => `<li>${scores.map(score => scoreBadge(score)).join(" ")} ${text}</li>`,
+  );
+  return `
+    <div class="card score-guide">
+      <h2>What the scores mean</h2>
+      <div class="score-bars">${bars.join("")}</div>
+      ${note(`Each bar is roughly how much damage the weapon does compared with the best one in the game. Mobility compares
+        dodging instead.`)}
+      <ul>${meanings.join("")}</ul>
+      <p><b>A 5 isn't bad.</b> It's half of the very best, and a weapon with 5s everywhere is a jack of all trades. Check the
+        top row of the table too: if your class's best is a 6, a 5 is a great pick.</p>
+    </div>`;
+}
+
 function cheatSheetPage() {
   const { slot, sort, search } = view;
   const isRanged = slot === "ranged";
@@ -29,11 +57,11 @@ function cheatSheetPage() {
     .sort((a, b) => rating(b).score[sort] - rating(a).score[sort] || rating(b).raw[sort] - rating(a).raw[sort])
     .filter(matches);
 
-  // The real number one in each column, even if your class can't use it.
-  const everyWeapon = GAME.weapons.filter(weapon => weapon.slot === slot);
-  const bestAt = name => everyWeapon.reduce((a, b) => (rating(b).raw[name] > rating(a).raw[name] ? b : a));
+  // Your class's number one in each column, whatever you're searching for.
+  const classWeapons = weaponsFor(slot, build.cls);
+  const bestAt = name => classWeapons.reduce((a, b) => (rating(b).raw[name] > rating(a).raw[name] ? b : a));
   const bestRow = [
-    "<b>Best in the game</b><br>any class",
+    `<b>Best in the game</b><br>${escapeHtml(currentClass().name)}`,
     ...RATING_NAMES.map(name => `<small>${escapeHtml(weaponName(bestAt(name)))}</small>`),
     ...["", "", "", ""],
   ];
@@ -73,8 +101,9 @@ function cheatSheetPage() {
     ${note(`${weapons.length} ${slot} weapons ${escapeHtml(currentClass().name)} can equip, scored 1 to 10 against every ${slot}
       weapon in the game, other classes' included. A 10 means nothing beats it by more than about 5%. Each score is that
       weapon's damage at its best: built for exactly that armour, with its best perks, blessings and special mode, every bonus
-      running. <b>Hover a score to see the build.</b>`)}
+      running. <b>Hover or tap a score to see the build.</b>`)}
     ${note(isRanged ? RANGED_SCORING : MELEE_SCORING)}
+    ${scoreGuide()}
     ${table(["Weapon", ...RATING_NAMES, "Dodges", "Carapace burst", isRanged ? "Clip / reserve" : "Stamina", ""], [bestRow, ...rows])}
     ${blessingLists(weapons)}
     ${perkList(`<b>${isRanged ? "Ranged" : "Melee"} perks</b>`, slot)}
