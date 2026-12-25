@@ -118,6 +118,7 @@ function cheatSheetPage() {
       )}
       <input type="search" placeholder="Find a weapon or blessing" value="${escapeHtml(search)}" data-setting="search">
       ${viewSwitch("ignoreMeta", "Ignore meta")}
+      <span class="note">Leaves out all Duelling Swords and the Meltagun, so the other scores are less skewed.</span>
     </div>
     ${note(`${weapons.length} ${slot} weapons ${escapeHtml(currentClass().name)} can equip, scored 1 to 10 against every ${slot}
       weapon in the game, other classes' included${view.ignoreMeta ? `, except the ${META_FAMILIES[slot]}` : ""}. A 10 means nothing beats it by more than about 5%. Each score is that
