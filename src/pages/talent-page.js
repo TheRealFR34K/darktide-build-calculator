@@ -25,6 +25,7 @@ function talentPage(isStimm) {
     const { x, y } = place.position(node);
     let state = "";
     if (isTaken(node)) state = " on";
+    else if (whyBlocked(tree, taken, node)) state = " locked blocked";
     else if (whyLocked(tree, taken, node)) state = " locked";
     const name = node.ty === "start" ? "Start" : node.n;
     return `<button class="node ty-${escapeHtml(node.ty)}${state}" style="left:${x - 45}px;top:${y - 20}px"
@@ -35,7 +36,7 @@ function talentPage(isStimm) {
     <div class="bar">
       <b>${pointsSpent(tree, taken)} / ${tree.pts} points</b>
       <button data-action="${isStimm ? "clear-stimm" : "clear-talents"}">Clear</button>
-      <span class="note">Click to take or drop. Hover or tap for the details.</span>
+      <span class="note">Click to take or drop. Hover or tap for the details. Crossed out means it can't go with something you have.</span>
     </div>
     ${isStimm ? "" : loadoutBox()}
     <div id="talent-details">Point at a talent to read it.</div>

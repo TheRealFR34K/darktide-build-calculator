@@ -16,6 +16,7 @@ function runTests(damageCases, { skipKnownNumbers = false } = {}) {
   testEveryCombo(check);
   if (!skipKnownNumbers) testPeaks(check);
   if (!skipKnownNumbers) testThunderHammers(check);
+  testBlockedTalents(check);
   testUptime(check);
   testTreeLayout(check);
   testAbility(check);
@@ -606,6 +607,70 @@ function testUptime(check) {
     const isBetter = perfect[id].raw.Flak > usual[id].raw.Flak * 1.001;
     check(isBetter === canParry(id), `Parries: ${id} ${isBetter ? "gains" : "doesn't gain"} from perfect parries`);
   }
+}
+
+// The talents to take, from the start of the tree, to reach this one.
+function pathTo(tree, target) {
+  const nodes = nodesById(tree);
+  const queue = [[target.id]];
+  const seen = new Set();
+  while (queue.length) {
+    const path = queue.shift();
+    const node = nodes[path[0]];
+    if (node.par.some(id => nodes[id]?.ty === "start")) return path;
+    for (const id of node.par) {
+      if (!nodes[id] || seen.has(id)) continue;
+      seen.add(id);
+      queue.push([id, ...path]);
+    }
+  }
+  return [];
+}
+
+const rivalsOf = (picked, choices) => choices.filter(node => node !== picked && node.ex === picked.ex);
+
+function isCrossedOut(node) {
+  const page = document.createElement("div");
+  page.innerHTML = talentPage(false);
+  return page.querySelector(`[data-node="${node.id}"]`).classList.contains("blocked");
+}
+
+// Some talents can't go together, and the Sister only has two slots for Acts of Faith.
+function testBlockedTalents(check) {
+  for (const classId of CLASS_IDS) {
+    const tree = GAME.classes[classId];
+    for (const type of ["tactical", "aura", "ability", "keystone"]) {
+      const choices = tree.nodes.filter(node => node.ty === type && node.ex);
+      for (const picked of choices) {
+        const open = choices.filter(node => node.ex === picked.ex && node !== picked && !whyBlocked(tree, [picked.id], node));
+        check(!open.length, `${classId}: ${open.map(node => node.n)} can still be picked with ${picked.n}`);
+
+        // Dropping it on the page unlocks the others straight away, so you can swap.
+        const path = pathTo(tree, picked);
+        useBuild(classId, { tal: path });
+        const crossedOut = () => rivalsOf(picked, choices).filter(isCrossedOut);
+        check(crossedOut().length === rivalsOf(picked, choices).length, `${classId}: ${picked.n} doesn't cross out the others`);
+        build.tal = toggleTalent(tree, build.tal, picked);
+        check(!crossedOut().length, `${classId}: dropping ${picked.n} doesn't unlock the others`);
+      }
+    }
+  }
+
+  const tree = GAME.classes.dauntless;
+  const acts = tree.nodes.filter(node => node.ty === ACT_OF_FAITH);
+  check(acts.length === 6, `Acts of Faith: there are ${acts.length} instead of 6`);
+  let taken = [];
+  for (const act of acts) taken = toggleTalent(tree, taken, act);
+  check(taken.length === 2, `Acts of Faith: could take ${taken.length}`);
+  check(whyLocked(tree, taken, acts[2]).includes(acts[0].n), "Acts of Faith: doesn't say which one to drop");
+  taken = toggleTalent(tree, toggleTalent(tree, taken, acts[0]), acts[5]);
+  check(taken.length === 2 && taken.includes(acts[5].id), "Acts of Faith: can't swap one for another");
+
+  // Old builds with too many keep the first two.
+  loadBuild({ cls: "dauntless", tal: acts.map(act => act.id) });
+  check(build.tal.length === 2, `Acts of Faith: an old build loaded with ${build.tal.length}`);
+  const html = talentPage(false);
+  check((html.match(/locked blocked/g) || []).length === 4, "Acts of Faith: the other four aren't crossed out");
 }
 
 // You're always inside your own aura. The Sister's gives a wound, and one of her talents turns wounds into resistance.

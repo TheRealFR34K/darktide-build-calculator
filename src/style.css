@@ -517,6 +517,16 @@ tr:has(.star.on) {
   border-color: #7a6031;
 }
 
+/* Can't go with a talent you already have. */
+.node.blocked,
+.node.blocked:is(.ty-keystone, .ty-ability, .ty-aura, .ty-tactical) {
+  color: #a08078;
+  background: #1f1513;
+  border: 1px dashed #8a4a40;
+  text-decoration: line-through;
+  cursor: not-allowed;
+}
+
 /* ---- Health and toughness bars ---- */
 
 .bar-meter {

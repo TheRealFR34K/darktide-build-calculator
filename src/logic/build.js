@@ -81,7 +81,7 @@ function loadBuild(saved) {
   }
 
   const { stim } = currentClass();
-  build.tal = dropUnreachable(currentClass(), build.tal || []);
-  build.stim = stim ? dropUnreachable(stim, build.stim || []) : [];
+  build.tal = dropBlocked(currentClass(), build.tal || []);
+  build.stim = stim ? dropBlocked(stim, build.stim || []) : [];
   return true;
 }

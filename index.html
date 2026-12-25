@@ -526,6 +526,16 @@ tr:has(.star.on) {
   border-color: #7a6031;
 }
 
+/* Can't go with a talent you already have. */
+.node.blocked,
+.node.blocked:is(.ty-keystone, .ty-ability, .ty-aura, .ty-tactical) {
+  color: #a08078;
+  background: #1f1513;
+  border: 1px dashed #8a4a40;
+  text-decoration: line-through;
+  cursor: not-allowed;
+}
+
 /* ---- Health and toughness bars ---- */
 
 .bar-meter {
@@ -1070,8 +1080,8 @@ function loadBuild(saved) {
   }
 
   const { stim } = currentClass();
-  build.tal = dropUnreachable(currentClass(), build.tal || []);
-  build.stim = stim ? dropUnreachable(stim, build.stim || []) : [];
+  build.tal = dropBlocked(currentClass(), build.tal || []);
+  build.stim = stim ? dropBlocked(stim, build.stim || []) : [];
   return true;
 }
 
@@ -1102,23 +1112,47 @@ function dropUnreachable(tree, taken) {
   return taken.filter(id => reached.has(id) && nodes[id].ty !== "start");
 }
 
+// The Sister has two slots for Acts of Faith, in place of an ability and a blitz.
+const ACT_OF_FAITH = "ability_choice";
+const MOST_ACTS_OF_FAITH = 2;
+
+// Says which talent you'd have to drop to take this one, or "" if none of yours are in the way.
+function whyBlocked(tree, taken, node) {
+  if (node.ty === "start" || taken.includes(node.id)) return "";
+  const others = tree.nodes.filter(other => taken.includes(other.id));
+
+  for (const other of others) {
+    const sameGroup = node.ex && other.ex === node.ex;
+    const incompatible = (node.inc && other.t === node.inc) || (other.inc && other.inc === node.t);
+    if (sameGroup || incompatible) return `Can't go with ${other.n}. Drop that first`;
+  }
+
+  const acts = others.filter(other => other.ty === ACT_OF_FAITH);
+  if (node.ty === ACT_OF_FAITH && acts.length >= MOST_ACTS_OF_FAITH) {
+    return `You can only have two Acts of Faith. Drop ${acts.map(act => act.n).join(" or ")} first`;
+  }
+  return "";
+}
+
+// Drops whatever breaks those rules, for builds saved or shared before they were checked. The first pick stays.
+function dropBlocked(tree, taken) {
+  const nodes = nodesById(tree);
+  const allowed = [];
+  for (const id of taken) if (nodes[id] && !whyBlocked(tree, allowed, nodes[id])) allowed.push(id);
+  return dropUnreachable(tree, allowed);
+}
+
 // Says why a talent can't be taken, or "" if it can.
 function whyLocked(tree, taken, node) {
   if (node.ty === "start" || taken.includes(node.id)) return "";
+  const blocked = whyBlocked(tree, taken, node);
+  if (blocked) return blocked;
 
   const nodes = nodesById(tree);
   const connected = node.par.some(id => nodes[id] && (nodes[id].ty === "start" || taken.includes(id)));
   if (!connected) return "Not connected yet";
   if (pointsSpent(tree, taken) + (node.cost || 0) > tree.pts) return "Out of points";
   if (node.q && pointsSpent(tree, taken) < node.q) return `Needs ${node.q} points spent first`;
-
-  for (const id of taken) {
-    const other = nodes[id];
-    if (!other) continue;
-    const sameGroup = node.ex && other.ex === node.ex;
-    const incompatible = (node.inc && other.t === node.inc) || (other.inc && other.inc === node.t);
-    if (sameGroup || incompatible) return `Can't go with ${other.n}`;
-  }
   return "";
 }
 
@@ -5650,6 +5684,7 @@ function talentPage(isStimm) {
     const { x, y } = place.position(node);
     let state = "";
     if (isTaken(node)) state = " on";
+    else if (whyBlocked(tree, taken, node)) state = " locked blocked";
     else if (whyLocked(tree, taken, node)) state = " locked";
     const name = node.ty === "start" ? "Start" : node.n;
     return `<button class="node ty-${escapeHtml(node.ty)}${state}" style="left:${x - 45}px;top:${y - 20}px"
@@ -5660,7 +5695,7 @@ function talentPage(isStimm) {
     <div class="bar">
       <b>${pointsSpent(tree, taken)} / ${tree.pts} points</b>
       <button data-action="${isStimm ? "clear-stimm" : "clear-talents"}">Clear</button>
-      <span class="note">Click to take or drop. Hover or tap for the details.</span>
+      <span class="note">Click to take or drop. Hover or tap for the details. Crossed out means it can't go with something you have.</span>
     </div>
     ${isStimm ? "" : loadoutBox()}
     <div id="talent-details">Point at a talent to read it.</div>
