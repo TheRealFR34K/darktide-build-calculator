@@ -17,6 +17,7 @@ function runTests(damageCases, { skipKnownNumbers = false } = {}) {
   if (!skipKnownNumbers) testPeaks(check);
   if (!skipKnownNumbers) testThunderHammers(check);
   testAlternateModes(check, isClose);
+  if (!skipKnownNumbers) testSpecialEffects(check);
   if (!skipKnownNumbers) testComboTiming(check, isClose);
   if (!skipKnownNumbers) testRealMeltagunShots(check);
   if (!skipKnownNumbers) testRealPlasmaShots(check);
@@ -433,6 +434,39 @@ function testAlternateModes(check, isClose) {
   check(isClose(blessed.swings[0].time, 1.5), `Stakethrower: a blessed bolt takes ${blessed.swings[0].time} s`);
   const { label } = blessedClip(stakes, attacksOf(stakes));
   check(label.startsWith("8 blessed"), `Stakethrower: ${label}`);
+}
+
+// Weapons that burn, poison, blow up or throw things.
+function testSpecialEffects(check) {
+  useBuild("broker", { diff: DIFFICULTIES.at(-1).id });
+  const [horde, , flak, , carapace] = rivals();
+  const shivs = baseWeapons.dual_shivs_p1_m1;
+  const combo = attacksOf(shivs).find(attack => attack.label === "Heavy combo");
+  const thrown = openWithThrow(shivs, combo, flak);
+  const throwAt = armour => swingResult(shivs, thrown, thrown.opener, {}, armour).damage;
+  check(throwAt(FLAK) > 0, "Shivs: the throw does nothing to Flak");
+  // Only its crits get through Carapace at all.
+  check(throwAt(CARAPACE) < throwAt(FLAK) / 5, `Shivs: the throw does ${throwAt(CARAPACE)} to Carapace`);
+  const againstCarapace = bestBuildAgainst(shivs, [combo], carapace).attack.label;
+  check(!againstCarapace.startsWith("Throw"), `Shivs: picked "${againstCarapace}" against Carapace`);
+
+  // Only the pistol that blows enemies up gets a death blast. The other one's gas does no damage.
+  const [explosive, gas] = [baseWeapons.needlepistol_p1_m1, baseWeapons.needlepistol_p1_m2];
+  check(!!explosive.poison.deathBlast, "Needle Pistol: Mk VI has no death blast");
+  check(!gas.poison.deathBlast, "Needle Pistol: Mk II has a death blast");
+
+  const flash = attacksOf(baseWeapons.powermaul_shield_p1_m1).filter(attack => attack.label === "Shield flash");
+  check(flash.length === 1, `Shock Maul and shield: ${flash.length} shield flashes`);
+
+  useBuild("dauntless", { diff: DIFFICULTIES.at(-1).id });
+  const mace = baseWeapons.maul_2h_p1_m1;
+  check(mace.charge.stacks === 3 && mace.charge.most === 12, `Mace: burn is ${JSON.stringify(mace.charge)}`);
+  const labels = everyAttack(
+    mace,
+    attacksOf(mace).filter(attack => attack.isCombo),
+    horde,
+  ).map(attack => attack.label);
+  check(labels.includes("Light combo, blasts when charged"), "Mace: the blasts aren't tried on hordes");
 }
 
 // Toggling a chainsword takes 0.4 s, then holding a heavy takes 0.5 s.

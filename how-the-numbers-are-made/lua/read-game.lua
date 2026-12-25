@@ -605,6 +605,11 @@ function weapon0(name, roll, dump)
         end
       end
     end
+    if a.kind == "weapon_throw" then
+      add("throw", a.projectile_template.damage.impact.damage_profile, nil, true)
+      x.ds = a.fire_time
+    end
+    x.burnStacks = isn(a.additional_stacks_on_proc)
     if type(a.explosion_template) == "table" and a.kind ~= "overload_explosion" then
       add("blast", a.explosion_template.close_damage_profile)
       add("blast edge", a.explosion_template.damage_profile)
@@ -718,8 +723,29 @@ function weapon0(name, roll, dump)
           critStacks = darts.extra_dots_crit,
           weakspotStacks = darts.extra_dots_weakspots,
         }
+        -- With the special on, a poisoned enemy can also blow up when it dies.
+        local on_death = BT[darts.special_enabled_hit_debuffs[2]]
+        local blast = type(on_death) == "table" and rawget(on_death, "explosion_template")
+        local profile = blast and blast.close_damage_profile
+        if profile then
+          W.poison.deathBlast = {
+            close = prof(profile, {}, blast.static_power_level),
+            edge = prof(blast.damage_profile, {}, blast.static_power_level, true),
+          }
+        end
       end
       local b = BT[n]
+      -- The mace burns more the more charge it holds.
+      local per_charge = type(b) == "table" and rawget(b, "modifier_per_charge")
+      if per_charge then
+        W.charge = {
+          tick = b.target_buff_data.internal_buff_name,
+          most = b.target_buff_data.max_stacks,
+          stacks = math.floor(special.max_charges * per_charge),
+          full = special.max_charges,
+          perHit = special.hit_num_charges_to_add,
+        }
+      end
       if type(b) == "table" then
         local d = b.target_buff_data
         if d and d.internal_buff_name then

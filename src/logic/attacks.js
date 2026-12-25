@@ -1,7 +1,7 @@
 // Turns a weapon's actions into attacks with timing, and works out damage per second.
 
 // Attacks whose damage counts as a gunshot.
-const GUNSHOT_KINDS = new Set(["shot", "special shell", "special shot", "beam", "flame", "lightning"]);
+const GUNSHOT_KINDS = new Set(["shot", "special shell", "special shot", "beam", "flame", "lightning", "throw"]);
 const isBlast = kind => /blast/.test(kind || "");
 
 // Anything longer than this is a placeholder in the game data, not a real duration.
@@ -163,9 +163,16 @@ function firstWindup(actions, input) {
   return pickFrom(plain) || pickFrom(windups);
 }
 
+// The game calls these "special activation". The shield's flash only staggers, the mace's blast burns.
+function attackName(name, action) {
+  if (action.k === "weapon_shout") return action.p[0].t[0].a.some(Boolean) ? `Blast ${name.at(-1)}` : "Shield flash";
+  return readableName(name);
+}
+
 function singleAttacks(weapon) {
   const attacks = [];
   for (const [name, action] of Object.entries(weapon.acts)) {
+    if (action.k === "block_windup") continue; // raising the shield before the flash
     if (action.lightning) {
       attacks.push(...lightningAttacks(weapon, name));
       continue;
@@ -181,7 +188,7 @@ function singleAttacks(weapon) {
       }
       const count = profile.cnt ? ` ×${profile.cnt}` : "";
       attacks.push({
-        label: readableName(name) + (kind === "hit" || kind === "shot" ? "" : ` · ${kind}${count}`),
+        label: attackName(name, action) + (["hit", "shot", "throw"].includes(kind) ? "" : ` · ${kind}${count}`),
         kind,
         isSingle: true,
         ranged: GUNSHOT_KINDS.has(kind),
@@ -389,7 +396,7 @@ function swingResult(weapon, attack, swing, stats, armour, hit = {}, crowd = 1, 
   const crit = attack.kind === "beam" ? beamCritShare(chance) : chance;
 
   const most = hit.enemyHealth || Infinity; // damage past this is wasted
-  const details = { ...hit, ranged: attack.ranged, explosion: attack.explosion };
+  const details = { ...hit, ranged: swing.isThrown || attack.ranged, explosion: attack.explosion };
   let freeKills = hit.freeKills || 0;
   let damage = 0;
   let sparkDamage = 0;

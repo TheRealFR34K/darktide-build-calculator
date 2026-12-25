@@ -126,6 +126,7 @@ function damageWith(weapon, attack, rival, upgrades) {
     const perSecond = ((perHit + poison.weakspotStacks) * attackSpeed(stats, weapon)) / averageSwing;
     ticks.push({ tick: poisonTick, stacks: averageStacks(perSecond, poisonTick.m, rival) });
   }
+  if (weapon.charge && rival.crowd === 1) ticks.push(maceFire(weapon, stats, averageSwing, rival));
   const isOn = id => ticks.some(({ tick }) => tick.id === id);
   const hit = {
     versusEnemy: true,
@@ -160,6 +161,7 @@ function damageWith(weapon, attack, rival, upgrades) {
   if (rival.crowd > 1) damage = (damage + damageOn({ ...hit, weakspot: false, freeKills: 0 })) / 2;
   if (rival.crowd > 1 && poison && attack.ranged)
     damage = poisonedDamage(weapon, attack, stats, rival, poisonTick, damage);
+  if (attack.isCharged) damage = damageWithMaceBlasts(weapon, attack, stats, rival, damage);
   if (weapon.slot === "ranged") damage = damageWithReloads(weapon, attack, stats, damage) ?? damage;
 
   return damage + tickDamagePerSecond(Math.min(rival.crowd, enemiesHit(swings[0].profile, stats, mass, weapon)));
@@ -176,13 +178,75 @@ function averageStacks(perSecond, most, rival) {
   return (perSecond * buildUp * (buildUp / 2) + most * (ELITE_LASTS - buildUp)) / ELITE_LASTS;
 }
 
+// How many of a horde stand within a metre of the one that blows up.
+const CLOSE_NEIGHBOURS = 2;
+
 // Needle Pistols against a crowd: one dart per enemy, and the poison finishes the job.
 function poisonedDamage(weapon, attack, stats, rival, tick, perSecond) {
   const { stacks, specialStacks, weakspotStacks } = weapon.poison;
   const landed = (isPoisonMode(attack) ? specialStacks : stacks) + weakspotStacks / 2;
   const seconds = secondsPerSwing(attack.swings[0], stats) / attackSpeed(stats, weapon);
   const { total } = wholeTickDamage(tick, Math.floor(landed), rival.armour, stats);
-  return Math.min(rival.health, perSecond * seconds + total) / seconds;
+  const damage = Math.min(rival.health, perSecond * seconds + total);
+  const deathBlast = isPoisonMode(attack) && weapon.poison.deathBlast;
+  if (!deathBlast) return damage / seconds;
+
+  // Full damage only reaches 1 metre. Past that it drops off quickly, so the rest take about half the edge's range.
+  const blastHit = { versusEnemy: true, tags: rival.tags, explosion: true };
+  const blast = (profile, far) =>
+    Math.min(rival.health, hitDamage(profile, 1, rival.armour, stats, { ...blastHit, far }));
+  const edge = (blast(deathBlast.edge, false) + blast(deathBlast.edge, true)) / 2;
+  const splash = CLOSE_NEIGHBOURS * blast(deathBlast.close) + (rival.crowd - 1 - CLOSE_NEIGHBOURS) * edge;
+  const killsPerDart = damage / rival.health;
+  return (damage + killsPerDart * splash) / seconds;
+}
+
+/* ---- The Sister's mace: charge it up by hitting things, and it sets them on fire ---- */
+
+const fireOf = weapon => GAME.ticks.find(option => option.id === weapon.charge.tick);
+
+// Kept fully charged, every hit adds burn.
+function maceFire(weapon, stats, averageSwing, rival) {
+  const { stacks, most } = weapon.charge;
+  const perSecond = (stacks * attackSpeed(stats, weapon)) / averageSwing;
+  return { tick: fireOf(weapon), stacks: averageStacks(perSecond, most, rival) };
+}
+
+const blastsOf = weapon => Object.values(weapon.acts).filter(action => action.k === "weapon_shout");
+
+// Hordes: swing until it's full, then spend it all on three blasts in a row.
+function damageWithMaceBlasts(weapon, attack, stats, rival, perSecond) {
+  const { full, perHit, most } = weapon.charge;
+  const blasts = blastsOf(weapon);
+  const hit = { versusEnemy: true, tags: rival.tags };
+  const blastDamage = blasts.reduce((total, blast) => total + hitDamage(blast.p[0], 1, rival.armour, stats, hit), 0);
+  const burnStacks = blasts.reduce((total, blast) => total + 1 + (blast.burnStacks || 0), 0);
+  const { total: burn } = wholeTickDamage(fireOf(weapon), Math.min(most, burnStacks), rival.armour, stats);
+
+  const seconds = attack.swings.reduce((total, swing) => total + swing.time, 0) / attackSpeed(stats, weapon);
+  const chargePerLoop = attack.swings.length * perHit * (/Heavy/.test(attack.label) ? 2 : 1);
+  const charging = (full / chargePerLoop) * seconds;
+  const blasting = blasts.reduce(
+    (total, blast) => total + (blast.c.special_action || blast.c.start_attack)[1] / blast.ts,
+    0,
+  );
+  const perEnemy = Math.min(rival.health, blastDamage + burn);
+  return (perSecond * charging + rival.crowd * perEnemy) / (charging + blasting);
+}
+
+// Shivs: every elite or special you kill gives a throw back, so you can start on the next one with it.
+function openWithThrow(weapon, combo, rival) {
+  const [name, action] = Object.entries(weapon.acts).find(([, option]) => option.k === "weapon_throw") || [];
+  if (!action || rival.armour === UNYIELDING) return null;
+  const opener = {
+    action: name,
+    profile: action.p[0],
+    critChance: action.cc || 0,
+    windup: 0,
+    time: action.tt / action.ts,
+    isThrown: true,
+  };
+  return { ...combo, opener, label: `Throw, then ${combo.label.toLowerCase()}` };
 }
 
 /* ---- Openings ---- */
@@ -198,7 +262,9 @@ function damageInOpenings(weapon, attack, stats, rival, hit) {
   const { opener, swings } = attack;
   const openings = openingsByArmour[rival.armour];
   const longest = Math.max(...openings.map(opening => opening.seconds));
-  const hits = hitsInTime(weapon, stats, opener ? [opener, ...swings.slice(1)] : swings, swings, longest);
+  // A powered hit or riposte replaces the combo's first swing. A throw comes before it.
+  const opened = opener && [opener, ...swings.slice(opener.isThrown ? 0 : 1)];
+  const hits = hitsInTime(weapon, stats, opened || swings, swings, longest);
   const plainHits = weapon.specialCooldown && hitsInTime(weapon, stats, swings, swings, longest);
 
   const damageBy = (landed, seconds) =>
@@ -225,7 +291,7 @@ function hitsInTime(weapon, stats, firstRound, loop, seconds) {
   const hits = [];
   let start = 0;
   for (let index = 0; start < seconds; index++) {
-    const swing = firstRound[index] || loop[index % loop.length];
+    const swing = firstRound[index] || loop[(index - firstRound.length) % loop.length];
     const landsAt = start + (swing.windup + hitDelay(weapon, swing)) / speed;
     const stuck = (swing.saw?.time || 0) + (swing.stun || 0);
     hits.push({ swing, freeAt: landsAt + stuck });
@@ -354,8 +420,15 @@ function everyAttack(weapon, attacks, rival) {
   }
   const extras = Object.entries(EXTRA_COMBOS).map(([label, inputs]) => extraCombo(weapon, label, inputs));
   const plain = attacks.filter(attack => !attack.isPowered);
-  const openers =
-    rival.crowd > 1 ? [] : plain.flatMap(combo => [openWithSpecial(weapon, combo), openWithRiposte(weapon, combo)]);
+  if (rival.crowd > 1) {
+    const withBlasts = combo => ({ ...combo, isCharged: true, label: `${combo.label}, blasts when charged` });
+    return [...attacks, ...extras, ...(weapon.charge ? plain.map(withBlasts) : [])].filter(Boolean);
+  }
+  const openers = plain.flatMap(combo => [
+    openWithSpecial(weapon, combo),
+    openWithRiposte(weapon, combo),
+    openWithThrow(weapon, combo, rival),
+  ]);
   return [...attacks, ...extras, ...openers].filter(Boolean);
 }
 
