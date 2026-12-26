@@ -6,12 +6,18 @@ const AURA_BUFFS = {
   dauntless_aura_base_02: [{ s: "extra_max_amount_of_wounds", v: 1, k: "on", ty: "value" }],
   cryptic_ammo_aura: [{ s: "ammo_reserve_capacity", v: 0.15, k: "on", ty: "additive_multiplier" }],
 };
+const WARP_CHARGE_TALENTS = ["psyker_passive_souls_from_elite_kills", "psyker_reduced_warp_charge_cost_and_venting_speed"];
+
 function talentBuffs(talent) {
   // The Purgator Servo-Skull's 2 extra charges need the Medicae one too, and are always there once you have both.
   if (talent.t === "cryptic_flamethrower") {
     return hasTalent("cryptic_servo_skull_inject_ally") ? asList(talent.b).map(buff => ({ ...buff, k: "on" })) : [];
   }
   const buffs = [...asList(talent.b), ...(AURA_BUFFS[talent.t] || [])];
+  // Warp Charges give their full bonus at 6, and you can only hold 4 without Warp Battery.
+  if (WARP_CHARGE_TALENTS.includes(talent.t) && !hasTalent("psyker_increased_max_souls")) {
+    return buffs.map(buff => ({ ...buff, m: 4, v: buff.ty === "additive_multiplier" ? (buff.v * 4) / 6 : 1 + ((buff.v - 1) * 4) / 6 }));
+  }
   // Maxed Out Chems raises every Dependency stack from 3 to 4.
   const moreStacks = /^broker_keystone_chemical/.test(talent.t) && hasTalent("broker_keystone_chemical_dependency_sub_3");
   return moreStacks ? buffs.map(buff => ({ ...buff, m: 4 })) : buffs;

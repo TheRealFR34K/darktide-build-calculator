@@ -15,6 +15,7 @@ SCRIPTS = [
     "logic/format.js",
     "logic/data.js",
     "logic/talent-fixes.js",
+    "logic/known-bugs.js",
     "logic/build.js",
     "logic/talents.js",
     "logic/stats.js",

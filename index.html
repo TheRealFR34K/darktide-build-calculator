@@ -612,6 +612,59 @@ tr:has(.star.on) {
   cursor: not-allowed;
 }
 
+/* Talents that don't do what they say. Bugs are red, wrong text is amber. */
+.node.flagged::after,
+.bug-mark {
+  display: inline-block;
+  width: 16px;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 16px;
+  text-align: center;
+  color: #14170f;
+  background: var(--amber);
+  border-radius: 50%;
+}
+.node.flagged::after {
+  content: "!";
+  position: absolute;
+  top: -8px;
+  right: -8px;
+}
+.node.flagged.bug::after,
+.bug-tag.bug {
+  color: #fff;
+  background: #a83a28;
+}
+.bug-tag {
+  padding: 1px 7px;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  color: #14170f;
+  background: var(--amber);
+  border-radius: 9px;
+}
+.bugged {
+  margin-bottom: 8px;
+  padding: 9px 12px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--amber);
+  border-radius: 8px;
+}
+.bugged h3,
+.bugged p {
+  margin: 0;
+}
+.bugged ul {
+  margin: 6px 0;
+  padding-left: 20px;
+}
+.bugged li {
+  margin: 4px 0;
+}
+
 /* ---- Health and toughness bars ---- */
 
 .bar-meter {
@@ -851,6 +904,7 @@ const TALENT_FIXES = {
     adds("ranged_finesse_modifier_bonus", 0.075, "stack", 10),
     adds("reload_speed", 0.01, "stack", 10),
   ],
+  veteran_reload_speed_on_elite_kill: [adds("reload_speed", 0.3, "proc", 1)],
   veteran_improved_tag: [multiplies("damage_taken_multiplier", 1.05, "stack", 4)],
   veteran_improved_tag_more_damage: [multiplies("damage_taken_multiplier", 1.05, "stack", 2)],
 
@@ -858,6 +912,9 @@ const TALENT_FIXES = {
   zealot_more_damage_when_low_on_stamina: [
     adds("melee_damage", 0.2, "scale", undefined, { b: "zealot_more_power_when_low_on_stamina" }),
   ],
+  zealot_crits_reduce_toughness_damage: [multiplies("toughness_damage_taken_multiplier", 0.6, "proc", 1, { d: 4 })],
+  zealot_weakspot_damage_reduction: [multiplies("damage_taken_multiplier", 0.85, "proc", 1, { d: 4 })],
+  zealot_ally_damage_taken_reduced: [multiplies("damage_taken_multiplier", 0.4, "proc", 1, { d: 4 })],
   zealot_hits_grant_stacking_damage: [adds("melee_damage", 0.04, "stack", 5, { d: 5 })],
   zealot_stacking_melee_damage_after_dodge: [adds("melee_damage", 0.05, "stack", 3, { d: 8 })],
   zealot_bled_enemies_take_more_damage: [multiplies("damage_taken_multiplier", 1.15, "proc", 1, { d: 5 })],
@@ -868,6 +925,9 @@ const TALENT_FIXES = {
   zealot_fanatic_rage: [flatBonus("critical_strike_chance", 0.15, "proc", 1, { d: 8 })],
 
   // Psyker
+  // 4% damage and 8% less peril for each Warp Charge. You hold 4, or 6 with Warp Battery (see talentBuffs in stats.js).
+  psyker_passive_souls_from_elite_kills: [adds("damage", 0.24, "scale", 6, { b: "psyker_souls_increase_damage" })],
+  psyker_reduced_warp_charge_cost_and_venting_speed: [multiplies("warp_charge_amount", 0.52, "scale", 6)],
   psyker_throwing_knives_cast_speed: [
     adds("grenade_ability_resource_regen_modifier", 0.3, "on", undefined, { b: "psyker_reduced_throwing_knife_cooldown" }),
   ],
@@ -894,6 +954,8 @@ const TALENT_FIXES = {
     adds("power_level_modifier", 0.02, "stack", 5, { d: 10 }),
     multiplies("toughness_damage_taken_multiplier", 0.85, "proc", 1, { d: 10, b: "defense_max" }),
   ],
+  ogryn_multi_hits_grant_reload_speed: [adds("reload_speed", 0.15, "proc", 1)],
+  ogryn_melee_attacks_give_mtdr: [multiplies("melee_damage_taken_multiplier", 0.96, "stack", 5)],
   ogryn_kills_grant_crit_chance: [flatBonus("critical_strike_chance", 0.02, "stack", 8, { d: 12 })],
   ogryn_revenge_damage: [adds("damage", 0.15, "proc", 1, { d: 5 })],
   ogryn_block_all_attacks: [adds("melee_damage", 0.2, "proc", 1)],
@@ -922,6 +984,13 @@ const TALENT_FIXES = {
     adds("ranged_attack_speed", 0.1, "proc", 1, { d: 12 }),
     flatBonus("critical_strike_chance", 0.1, "proc", 1, { d: 12 }),
   ],
+  adamant_forceful: [
+    adds("impact_modifier", 0.05, "stack", 10, { d: 5 }),
+    multiplies("damage_taken_multiplier", 0.975, "stack", 10, { d: 5 }),
+  ],
+  adamant_staggers_reduce_damage_taken: [multiplies("damage_taken_multiplier", 0.97, "stack", 5, { d: 8 })],
+  adamant_elite_special_kills_reload_speed: [adds("reload_speed", 0.2, "proc", 1)],
+  adamant_pinning_dog_kills_buff_allies: [multiplies("toughness_damage_taken_multiplier", 0.8, "proc", 1, { d: 5 })],
   adamant_forceful_ability_damage: [adds("power_level_modifier", 0.025, "stack", 10, { d: 12 })],
   adamant_stance_elite_kills_stack_damage: [adds("damage", 0.075, "stack", 6, { d: 12 })],
   adamant_charge: [adds("damage", 0.25, "proc", 1, { d: 6 }), adds("impact_modifier", 0.5, "proc", 1, { d: 6 })],
@@ -949,6 +1018,7 @@ const TALENT_FIXES = {
   ],
 
   // Hive Scum
+  broker_passive_reload_speed_on_close_kill: [adds("reload_speed", 0.3, "proc", 1, { d: 8 })],
   broker_passive_ramping_backstabs: [adds("melee_power_level_modifier", 0.1, "stack", 5)],
   broker_keystone_vultures_mark_on_kill: [
     adds("ranged_damage", 0.05, "stack", 3, { d: 8 }),
@@ -1009,6 +1079,10 @@ const TALENT_FIXES = {
     adds("damage", 0.15, "proc", 1, { b: "8_overloads" }),
     multiplies("toughness_damage_taken_multiplier", 0.8, "proc", 1, { b: "16_overloads" }),
   ],
+  cryptic_stacking_tdr: [multiplies("toughness_damage_taken_multiplier", 0.85, "scale", 6, { d: 5 })],
+  cryptic_electrocution_applies_brittleness: [
+    adds("rending_multiplier", 0.025, "stack", 16, { d: 5, b: "rending_debuff", tb: true }),
+  ],
   cryptic_stamina_increases_damage: [adds("damage", 0.15, "proc", 1, { d: 4 })],
   cryptic_elite_kills_damage: [adds("damage", 0.05, "stack", 4, { d: 15 })],
   cryptic_redline_strength: [adds("power_level_modifier", 0.05, "stack", 5, { d: 10 })],
@@ -1046,6 +1120,15 @@ const TALENT_FIXES = {
       b: "dauntless_passive_toughness_and_tdr",
     }),
   ],
+  dauntless_passive_ranged_specials_and_elite_kills_give_tdr: [
+    multiplies("toughness_damage_taken_multiplier", 0.8, "scale", 20),
+  ],
+  dauntless_keystone_auto_chastise_abilities: ["combat", "grenade"].map(ability =>
+    adds(`${ability}_ability_resource_cost_per_use_modifier`, -0.01, "stack", 12, {
+      d: 5,
+      b: "dauntless_keystone_auto_chastise_stack",
+    }),
+  ),
   dauntless_passive_damage_on_melee_multi_hit: [adds("damage", 0.15, "proc", 1, { d: 4 })],
   dauntless_passive_heavy_attacks_increases_heavy_attacks_damage: [
     adds("melee_heavy_power_level_modifier", 0.03, "stack", 4, { d: 5 }),
@@ -1096,6 +1179,76 @@ for (const { nodes, built } of Object.values(GAME.classes)) {
       if (buff.k === "cond") buff.k = "stack";
     }
   }
+}
+
+/* ===== logic/known-bugs.js ===== */
+// Talents that don't do what their text says, found by Keet: https://cogmaxxing.github.io/bugs.html
+// Only the ones we could also find in the game's code are here. None were tested in the game by us.
+// The details stay on Keet's page, so these only say which kind each one is.
+
+const BUGGED_TALENTS = [
+  "zealot_resist_death_fire",
+  "psyker_empowered_grenades_passive_improved",
+  "psyker_shield_stun_passive",
+  "cryptic_toughness_on_damage_taken",
+  "dauntless_passive_burn_on_melee_hit",
+  "dauntless_ability_holy_grenade_smoke",
+  "dauntless_passive_sanctification_toughness_damage_taken",
+];
+
+const TEXT_IS_OFF = [
+  "veteran_continous_hits_apply_rending",
+  "veteran_combat_ability_coherency_outlines",
+  "veteran_toughness_bonus_leaving_invisibility",
+  "veteran_increased_weakspot_power_after_combat_ability",
+  "veteran_increased_close_damage_after_combat_ability",
+  "veteran_replenish_toughness_and_boost_allies",
+  "veteran_snipers_focus_toughness_bonus",
+  "zealot_bolstering_prayer",
+  "zealot_ally_damage_taken_reduced",
+  "psyker_ability_increase_brain_burst_speed",
+  "psyker_smite_on_hit",
+  "psyker_spread_warpfire_on_kill",
+  "psyker_empowered_ability",
+  "psyker_warpfire_generate_souls",
+  "psyker_killing_enemy_with_warpfire_boosts",
+  "ogryn_multi_hits_grant_reload_speed",
+  "ogryn_carapace_armor",
+  "ogryn_revenge_damage",
+  "ogryn_melee_attacks_give_mtdr",
+  "adamant_grenade_improved",
+  "adamant_shock_mine",
+  "adamant_hitting_multiple_gives_tdr",
+  "adamant_drone_debuff_talent",
+  "adamant_dog_applies_brittleness",
+  "adamant_staggered_enemies_deal_less_damage",
+  "broker_passive_restore_toughness_on_close_ranged_kill",
+  "broker_passive_replenish_toughness_on_ranged_toughness_damage",
+  "broker_ability_punk_rage",
+  "broker_keystone_vultures_mark_dodge_on_ranged_crit",
+  "broker_ability_punk_rage_sub_3",
+  "broker_ability_punk_rage_sub_4",
+  "cryptic_ammo_aura",
+  "dauntless_ability_prayer",
+  "dauntless_ability_syringe_cleanse",
+];
+
+// The part of Keet's page for each class.
+const KEET_SECTIONS = {
+  veteran: "veteran",
+  zealot: "zealot",
+  psyker: "psyker",
+  ogryn: "ogryn",
+  adamant: "arbitrator",
+  broker: "hive-scum",
+  cryptic: "skitarius",
+  dauntless: "sister-novitiate",
+};
+
+// "bug", "text" or null.
+function knownBug(talentId) {
+  if (BUGGED_TALENTS.includes(talentId)) return "bug";
+  return TEXT_IS_OFF.includes(talentId) ? "text" : null;
 }
 
 /* ===== logic/build.js ===== */
@@ -1286,12 +1439,18 @@ const AURA_BUFFS = {
   dauntless_aura_base_02: [{ s: "extra_max_amount_of_wounds", v: 1, k: "on", ty: "value" }],
   cryptic_ammo_aura: [{ s: "ammo_reserve_capacity", v: 0.15, k: "on", ty: "additive_multiplier" }],
 };
+const WARP_CHARGE_TALENTS = ["psyker_passive_souls_from_elite_kills", "psyker_reduced_warp_charge_cost_and_venting_speed"];
+
 function talentBuffs(talent) {
   // The Purgator Servo-Skull's 2 extra charges need the Medicae one too, and are always there once you have both.
   if (talent.t === "cryptic_flamethrower") {
     return hasTalent("cryptic_servo_skull_inject_ally") ? asList(talent.b).map(buff => ({ ...buff, k: "on" })) : [];
   }
   const buffs = [...asList(talent.b), ...(AURA_BUFFS[talent.t] || [])];
+  // Warp Charges give their full bonus at 6, and you can only hold 4 without Warp Battery.
+  if (WARP_CHARGE_TALENTS.includes(talent.t) && !hasTalent("psyker_increased_max_souls")) {
+    return buffs.map(buff => ({ ...buff, m: 4, v: buff.ty === "additive_multiplier" ? (buff.v * 4) / 6 : 1 + ((buff.v - 1) * 4) / 6 }));
+  }
   // Maxed Out Chems raises every Dependency stack from 3 to 4.
   const moreStacks = /^broker_keystone_chemical/.test(talent.t) && hasTalent("broker_keystone_chemical_dependency_sub_3");
   return moreStacks ? buffs.map(buff => ({ ...buff, m: 4 })) : buffs;
@@ -3769,6 +3928,7 @@ const TALENT_SHARES = {
     ({ melee_attack_speed: 0.5, ranged_critical_strike_chance: 0.01, ranged_attack_speed: 0.3 })[buff.s] ?? 0.3,
   veteran_bonus_crit_chance_on_ammo: 0.25,
   veteran_kill_grants_damage_to_other_slot: 0.4,
+  veteran_reload_speed_on_elite_kill: 0.4,
   veteran_continous_hits_apply_rending: fight => (fight.isHorde ? 0 : 0.45),
   veteran_ally_kills_increase_damage: 0.3,
   veteran_snipers_focus_rending_bonus: 0.4,
@@ -3784,6 +3944,7 @@ const TALENT_SHARES = {
   ogryn_fully_charged_attacks_gain_damage_and_stagger: fight => fight.heavies * 0.4,
   ogryn_leadbelcher_no_ammo_chance: fight => (fight.isHorde ? 0.8 : 0.4),
   ogryn_reloading_grants_damage: 0.4,
+  ogryn_multi_hits_grant_reload_speed: 0.3,
   ogryn_charge_trample: 0.15,
   ogryn_protect_allies: 0.15,
   ogryn_block_all_attacks: 0.2,
@@ -3794,6 +3955,7 @@ const TALENT_SHARES = {
   ogryn_ranged_improves_melee: 0.3,
   ogryn_melee_improves_ranged: 0.3,
   adamant_damage_after_reloading: 0.4,
+  adamant_elite_special_kills_reload_speed: 0.4,
   adamant_multiple_hits_attack_speed: fight => fight.multiHits * 0.9,
   adamant_forceful_offensive: 0.4,
   adamant_forceful_ability_damage: 0.25,
@@ -3812,6 +3974,7 @@ const TALENT_SHARES = {
   broker_passive_close_ranged_damage: onlyGuns(0.7),
   broker_passive_stamina_grants_atk_speed: 0.13,
   broker_passive_ramping_backstabs: 0.1,
+  broker_passive_reload_speed_on_close_kill: onlyGuns(0.6),
   broker_keystone_adrenaline_junkie: 0.4,
   broker_keystone_vultures_mark_on_kill: 0.4,
   broker_passive_dr_damage_tradeoff_on_stamina: 0.4,
@@ -3821,6 +3984,7 @@ const TALENT_SHARES = {
   cryptic_pushing_grants_cleave: 0.3,
   cryptic_stacking_ranged_damage: 0.15,
   cryptic_elite_kills_damage: 0.4,
+  cryptic_electrocution_applies_brittleness: 0, // depends on what else you electrocute with
   cryptic_afflicted_increased_damage: 0.4,
   cryptic_hybrid_damage: 0.4,
   cryptic_next_hit_all_damage_on_dodge: 0.15,
@@ -6088,6 +6252,8 @@ function talentPage(isStimm) {
     else if (whyBlocked(tree, taken, node)) state = " locked blocked";
     else if (whyLocked(tree, taken, node)) state = " locked";
     const name = node.ty === "start" ? "Start" : node.n;
+    const bug = knownBug(node.t);
+    if (bug) state += " flagged " + bug;
     return `<button class="node ty-${escapeHtml(node.ty)}${state}" style="left:${x - 45}px;top:${y - 20}px"
       data-node="${escapeHtml(node.id)}" data-stimm="${isStimm ? 1 : 0}">${escapeHtml(name)}</button>`;
   });
@@ -6096,9 +6262,9 @@ function talentPage(isStimm) {
     <div class="bar">
       <b>${pointsSpent(tree, taken)} / ${tree.pts} points</b>
       <button data-action="${isStimm ? "clear-stimm" : "clear-talents"}">Clear</button>
-      <span class="note">Click to take or drop. Hover or tap for the details. Crossed out means it can't go with something you have.</span>
+      <span class="note">Click to take or drop. Hover or tap for the details. Crossed out means it can't go with something you have. <b class="bug-mark">!</b> means it doesn't do what it says.</span>
     </div>
-    ${isStimm ? "" : loadoutBox()}
+    ${isStimm ? "" : loadoutBox() + buggedBox()}
     <div id="talent-details">Point at a talent to read it.</div>
     <div class="talent-tree">
       <div style="position:relative;width:${place.width}px;height:${place.height}px">
@@ -6106,6 +6272,28 @@ function talentPage(isStimm) {
         ${buttons.join("")}
       </div>
     </div>`;
+}
+
+const BUG_LABELS = { bug: "Bugged", text: "Text is off" };
+
+function bugTag(talentId) {
+  const kind = knownBug(talentId);
+  return kind ? `<span class="bug-tag ${kind}">${BUG_LABELS[kind]}</span>` : "";
+}
+
+const keetLink = () =>
+  `<a href="https://cogmaxxing.github.io/bugs.html#${KEET_SECTIONS[build.cls]}" target="_blank" rel="noopener">See what's wrong on Keet's page</a>`;
+
+// The talents you have that don't do what they say. Keet's page has the details.
+function buggedBox() {
+  const flagged = [...builtInTalents(), ...takenTalents()].filter(talent => knownBug(talent.t));
+  if (!flagged.length) return "";
+  const list = flagged.map(talent => `<li>${gameText(talent.n)} ${bugTag(talent.t)}</li>`).join("");
+  return `<section class="bugged">
+    <h3>Not working as described in your build</h3>
+    <ul>${list}</ul>
+    <p>Found by Keet. ${keetLink()}. We checked these in the game's code, not in the game.</p>
+  </section>`;
 }
 
 // What the box above the tree shows. The Sister picks two Acts of Faith in place of a blitz and an ability.
@@ -6190,8 +6378,9 @@ function showTalentDetails(nodeId, isStimm) {
   const box = find("#talent-details");
   if (!box) return;
   box.innerHTML = `
-    <b>${gameText(node.n)}</b> <small>${escapeHtml(readableName(node.ty || ""))}</small><br>
+    <b>${gameText(node.n)}</b> <small>${escapeHtml(readableName(node.ty || ""))}</small> ${bugTag(node.t)}<br>
     ${gameText(node.ds)}
+    ${knownBug(node.t) ? `<br><small>Found by Keet. ${keetLink()}.</small>` : ""}
     ${details ? `<br><small>Hidden details, from the game code</small>${details}` : ""}
     ${locked ? `<br><em>${escapeHtml(locked)}</em>` : ""}`;
 }

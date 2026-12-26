@@ -19,6 +19,7 @@ function runTests(damageCases, { skipKnownNumbers = false } = {}) {
   testBlockedTalents(check);
   testUptime(check);
   testBuildScores(check);
+  testBugTags(check);
   testQuelling(check);
   testAgainstCogmaxxing(check);
   testTreeLayout(check);
@@ -428,6 +429,26 @@ function testTalentLimits(check) {
     ["ogryn", ["Feel No Pain", "Toughest!"], "toughness_replenish_modifier", 1.55],
     ["ogryn", ["Heavy Hitter", "Unstoppable", "Just Getting Started!"], "melee_damage", 1.24],
     ["veteran", ["Focus Target!", "Focused Fire"], "damage_taken_multiplier", 1.05 ** 6],
+    ["veteran", ["Volley Adept"], "reload_speed", 1.3],
+    ["zealot", ["Enduring Faith"], "toughness_damage_taken_multiplier", 0.6],
+    ["zealot", ["Hubris"], "damage_taken_multiplier", 0.85],
+    ["zealot", ["Shield of Contempt"], "damage_taken_multiplier", 0.4],
+    ["psyker", ["Warp Siphon"], "damage", 1.16],
+    ["psyker", ["Warp Siphon", "Warp Battery"], "damage", 1.24],
+    ["psyker", ["Inner Tranquility"], "warp_charge_amount", 0.68],
+    ["psyker", ["Inner Tranquility", "Warp Battery"], "warp_charge_amount", 0.52],
+    ["ogryn", ["Pacemaker"], "reload_speed", 1.15],
+    ["ogryn", ["Focused Fighter"], "melee_damage_taken_multiplier", 0.96 ** 5],
+    ["adamant", ["Forceful"], "damage_taken_multiplier", 0.975 ** 10],
+    ["adamant", ["Forceful"], "impact_modifier", 1.5],
+    ["adamant", ["Hold the Line"], "damage_taken_multiplier", 0.97 ** 5],
+    ["adamant", ["Judicious Efficiency"], "reload_speed", 1.2],
+    ["adamant", ["Canine Morale"], "toughness_damage_taken_multiplier", 0.8],
+    ["broker", ["Speedloader"], "reload_speed", 1.3],
+    ["cryptic", ["Progressive Plating Matrix"], "toughness_damage_taken_multiplier", 0.85],
+    ["cryptic", ["System Shock"], "rending_multiplier", 1.4],
+    ["dauntless", ["Protection Through Persecution"], "toughness_damage_taken_multiplier", 0.8],
+    ["dauntless", ["Auto-Chastise", "Pious Mantra"], "combat_ability_resource_cost_per_use_modifier", 0.88],
   ];
   for (const [classId, talents, stat, expected] of limits) {
     // Take off what the class has without these talents.
@@ -1198,6 +1219,28 @@ function testAgainstCogmaxxing(check) {
     ["cryptic_redline_rending", "rending_multiplier", 0.15],
   ]) {
     check(isNear(adds(id, stat), expected, 1e-9), `${id}: ${stat} is ${adds(id, stat)}, not ${expected}`);
+  }
+}
+
+// Every bug tag needs a real talent and a link to Keet's page.
+function testBugTags(check) {
+  const before = structuredClone(build);
+  const ids = [...BUGGED_TALENTS, ...TEXT_IS_OFF];
+  check(new Set(ids).size === ids.length, "Bug tags: a talent is listed twice");
+  for (const id of ids) {
+    const cls = Object.keys(GAME.classes).find(key => currentTalents(key).some(node => node.t === id));
+    check(cls && KEET_SECTIONS[cls], `Bug tags: no talent called ${id}`);
+    if (!cls) continue;
+    build = emptyBuild(cls);
+    build.tal = currentClass().nodes.filter(node => node.t === id).map(node => node.id);
+    const box = buggedBox();
+    check(box.includes("Found by Keet") && box.includes(`bugs.html#${KEET_SECTIONS[cls]}"`), `Bug tags: ${id} doesn't credit Keet`);
+    check(talentPage(false).includes(" flagged "), `Bug tags: ${id} isn't marked in the tree`);
+  }
+  check(knownBug("zealot_martyrdom") === null, "Bug tags: marked a talent that isn't listed");
+  build = before;
+  function currentTalents(key) {
+    return [...GAME.classes[key].nodes, ...GAME.classes[key].built];
   }
 }
 

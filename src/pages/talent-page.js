@@ -28,6 +28,8 @@ function talentPage(isStimm) {
     else if (whyBlocked(tree, taken, node)) state = " locked blocked";
     else if (whyLocked(tree, taken, node)) state = " locked";
     const name = node.ty === "start" ? "Start" : node.n;
+    const bug = knownBug(node.t);
+    if (bug) state += " flagged " + bug;
     return `<button class="node ty-${escapeHtml(node.ty)}${state}" style="left:${x - 45}px;top:${y - 20}px"
       data-node="${escapeHtml(node.id)}" data-stimm="${isStimm ? 1 : 0}">${escapeHtml(name)}</button>`;
   });
@@ -36,9 +38,9 @@ function talentPage(isStimm) {
     <div class="bar">
       <b>${pointsSpent(tree, taken)} / ${tree.pts} points</b>
       <button data-action="${isStimm ? "clear-stimm" : "clear-talents"}">Clear</button>
-      <span class="note">Click to take or drop. Hover or tap for the details. Crossed out means it can't go with something you have.</span>
+      <span class="note">Click to take or drop. Hover or tap for the details. Crossed out means it can't go with something you have. <b class="bug-mark">!</b> means it doesn't do what it says.</span>
     </div>
-    ${isStimm ? "" : loadoutBox()}
+    ${isStimm ? "" : loadoutBox() + buggedBox()}
     <div id="talent-details">Point at a talent to read it.</div>
     <div class="talent-tree">
       <div style="position:relative;width:${place.width}px;height:${place.height}px">
@@ -46,6 +48,28 @@ function talentPage(isStimm) {
         ${buttons.join("")}
       </div>
     </div>`;
+}
+
+const BUG_LABELS = { bug: "Bugged", text: "Text is off" };
+
+function bugTag(talentId) {
+  const kind = knownBug(talentId);
+  return kind ? `<span class="bug-tag ${kind}">${BUG_LABELS[kind]}</span>` : "";
+}
+
+const keetLink = () =>
+  `<a href="https://cogmaxxing.github.io/bugs.html#${KEET_SECTIONS[build.cls]}" target="_blank" rel="noopener">See what's wrong on Keet's page</a>`;
+
+// The talents you have that don't do what they say. Keet's page has the details.
+function buggedBox() {
+  const flagged = [...builtInTalents(), ...takenTalents()].filter(talent => knownBug(talent.t));
+  if (!flagged.length) return "";
+  const list = flagged.map(talent => `<li>${gameText(talent.n)} ${bugTag(talent.t)}</li>`).join("");
+  return `<section class="bugged">
+    <h3>Not working as described in your build</h3>
+    <ul>${list}</ul>
+    <p>Found by Keet. ${keetLink()}. We checked these in the game's code, not in the game.</p>
+  </section>`;
 }
 
 // What the box above the tree shows. The Sister picks two Acts of Faith in place of a blitz and an ability.
@@ -130,8 +154,9 @@ function showTalentDetails(nodeId, isStimm) {
   const box = find("#talent-details");
   if (!box) return;
   box.innerHTML = `
-    <b>${gameText(node.n)}</b> <small>${escapeHtml(readableName(node.ty || ""))}</small><br>
+    <b>${gameText(node.n)}</b> <small>${escapeHtml(readableName(node.ty || ""))}</small> ${bugTag(node.t)}<br>
     ${gameText(node.ds)}
+    ${knownBug(node.t) ? `<br><small>Found by Keet. ${keetLink()}.</small>` : ""}
     ${details ? `<br><small>Hidden details, from the game code</small>${details}` : ""}
     ${locked ? `<br><em>${escapeHtml(locked)}</em>` : ""}`;
 }

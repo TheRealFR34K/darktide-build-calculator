@@ -592,6 +592,59 @@ tr:has(.star.on) {
   cursor: not-allowed;
 }
 
+/* Talents that don't do what they say. Bugs are red, wrong text is amber. */
+.node.flagged::after,
+.bug-mark {
+  display: inline-block;
+  width: 16px;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 16px;
+  text-align: center;
+  color: #14170f;
+  background: var(--amber);
+  border-radius: 50%;
+}
+.node.flagged::after {
+  content: "!";
+  position: absolute;
+  top: -8px;
+  right: -8px;
+}
+.node.flagged.bug::after,
+.bug-tag.bug {
+  color: #fff;
+  background: #a83a28;
+}
+.bug-tag {
+  padding: 1px 7px;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  color: #14170f;
+  background: var(--amber);
+  border-radius: 9px;
+}
+.bugged {
+  margin-bottom: 8px;
+  padding: 9px 12px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--amber);
+  border-radius: 8px;
+}
+.bugged h3,
+.bugged p {
+  margin: 0;
+}
+.bugged ul {
+  margin: 6px 0;
+  padding-left: 20px;
+}
+.bugged li {
+  margin: 4px 0;
+}
+
 /* ---- Health and toughness bars ---- */
 
 .bar-meter {

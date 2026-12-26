@@ -30,6 +30,7 @@ const TALENT_FIXES = {
     adds("ranged_finesse_modifier_bonus", 0.075, "stack", 10),
     adds("reload_speed", 0.01, "stack", 10),
   ],
+  veteran_reload_speed_on_elite_kill: [adds("reload_speed", 0.3, "proc", 1)],
   veteran_improved_tag: [multiplies("damage_taken_multiplier", 1.05, "stack", 4)],
   veteran_improved_tag_more_damage: [multiplies("damage_taken_multiplier", 1.05, "stack", 2)],
 
@@ -37,6 +38,9 @@ const TALENT_FIXES = {
   zealot_more_damage_when_low_on_stamina: [
     adds("melee_damage", 0.2, "scale", undefined, { b: "zealot_more_power_when_low_on_stamina" }),
   ],
+  zealot_crits_reduce_toughness_damage: [multiplies("toughness_damage_taken_multiplier", 0.6, "proc", 1, { d: 4 })],
+  zealot_weakspot_damage_reduction: [multiplies("damage_taken_multiplier", 0.85, "proc", 1, { d: 4 })],
+  zealot_ally_damage_taken_reduced: [multiplies("damage_taken_multiplier", 0.4, "proc", 1, { d: 4 })],
   zealot_hits_grant_stacking_damage: [adds("melee_damage", 0.04, "stack", 5, { d: 5 })],
   zealot_stacking_melee_damage_after_dodge: [adds("melee_damage", 0.05, "stack", 3, { d: 8 })],
   zealot_bled_enemies_take_more_damage: [multiplies("damage_taken_multiplier", 1.15, "proc", 1, { d: 5 })],
@@ -47,6 +51,9 @@ const TALENT_FIXES = {
   zealot_fanatic_rage: [flatBonus("critical_strike_chance", 0.15, "proc", 1, { d: 8 })],
 
   // Psyker
+  // 4% damage and 8% less peril for each Warp Charge. You hold 4, or 6 with Warp Battery (see talentBuffs in stats.js).
+  psyker_passive_souls_from_elite_kills: [adds("damage", 0.24, "scale", 6, { b: "psyker_souls_increase_damage" })],
+  psyker_reduced_warp_charge_cost_and_venting_speed: [multiplies("warp_charge_amount", 0.52, "scale", 6)],
   psyker_throwing_knives_cast_speed: [
     adds("grenade_ability_resource_regen_modifier", 0.3, "on", undefined, { b: "psyker_reduced_throwing_knife_cooldown" }),
   ],
@@ -73,6 +80,8 @@ const TALENT_FIXES = {
     adds("power_level_modifier", 0.02, "stack", 5, { d: 10 }),
     multiplies("toughness_damage_taken_multiplier", 0.85, "proc", 1, { d: 10, b: "defense_max" }),
   ],
+  ogryn_multi_hits_grant_reload_speed: [adds("reload_speed", 0.15, "proc", 1)],
+  ogryn_melee_attacks_give_mtdr: [multiplies("melee_damage_taken_multiplier", 0.96, "stack", 5)],
   ogryn_kills_grant_crit_chance: [flatBonus("critical_strike_chance", 0.02, "stack", 8, { d: 12 })],
   ogryn_revenge_damage: [adds("damage", 0.15, "proc", 1, { d: 5 })],
   ogryn_block_all_attacks: [adds("melee_damage", 0.2, "proc", 1)],
@@ -101,6 +110,13 @@ const TALENT_FIXES = {
     adds("ranged_attack_speed", 0.1, "proc", 1, { d: 12 }),
     flatBonus("critical_strike_chance", 0.1, "proc", 1, { d: 12 }),
   ],
+  adamant_forceful: [
+    adds("impact_modifier", 0.05, "stack", 10, { d: 5 }),
+    multiplies("damage_taken_multiplier", 0.975, "stack", 10, { d: 5 }),
+  ],
+  adamant_staggers_reduce_damage_taken: [multiplies("damage_taken_multiplier", 0.97, "stack", 5, { d: 8 })],
+  adamant_elite_special_kills_reload_speed: [adds("reload_speed", 0.2, "proc", 1)],
+  adamant_pinning_dog_kills_buff_allies: [multiplies("toughness_damage_taken_multiplier", 0.8, "proc", 1, { d: 5 })],
   adamant_forceful_ability_damage: [adds("power_level_modifier", 0.025, "stack", 10, { d: 12 })],
   adamant_stance_elite_kills_stack_damage: [adds("damage", 0.075, "stack", 6, { d: 12 })],
   adamant_charge: [adds("damage", 0.25, "proc", 1, { d: 6 }), adds("impact_modifier", 0.5, "proc", 1, { d: 6 })],
@@ -128,6 +144,7 @@ const TALENT_FIXES = {
   ],
 
   // Hive Scum
+  broker_passive_reload_speed_on_close_kill: [adds("reload_speed", 0.3, "proc", 1, { d: 8 })],
   broker_passive_ramping_backstabs: [adds("melee_power_level_modifier", 0.1, "stack", 5)],
   broker_keystone_vultures_mark_on_kill: [
     adds("ranged_damage", 0.05, "stack", 3, { d: 8 }),
@@ -188,6 +205,10 @@ const TALENT_FIXES = {
     adds("damage", 0.15, "proc", 1, { b: "8_overloads" }),
     multiplies("toughness_damage_taken_multiplier", 0.8, "proc", 1, { b: "16_overloads" }),
   ],
+  cryptic_stacking_tdr: [multiplies("toughness_damage_taken_multiplier", 0.85, "scale", 6, { d: 5 })],
+  cryptic_electrocution_applies_brittleness: [
+    adds("rending_multiplier", 0.025, "stack", 16, { d: 5, b: "rending_debuff", tb: true }),
+  ],
   cryptic_stamina_increases_damage: [adds("damage", 0.15, "proc", 1, { d: 4 })],
   cryptic_elite_kills_damage: [adds("damage", 0.05, "stack", 4, { d: 15 })],
   cryptic_redline_strength: [adds("power_level_modifier", 0.05, "stack", 5, { d: 10 })],
@@ -225,6 +246,15 @@ const TALENT_FIXES = {
       b: "dauntless_passive_toughness_and_tdr",
     }),
   ],
+  dauntless_passive_ranged_specials_and_elite_kills_give_tdr: [
+    multiplies("toughness_damage_taken_multiplier", 0.8, "scale", 20),
+  ],
+  dauntless_keystone_auto_chastise_abilities: ["combat", "grenade"].map(ability =>
+    adds(`${ability}_ability_resource_cost_per_use_modifier`, -0.01, "stack", 12, {
+      d: 5,
+      b: "dauntless_keystone_auto_chastise_stack",
+    }),
+  ),
   dauntless_passive_damage_on_melee_multi_hit: [adds("damage", 0.15, "proc", 1, { d: 4 })],
   dauntless_passive_heavy_attacks_increases_heavy_attacks_damage: [
     adds("melee_heavy_power_level_modifier", 0.03, "stack", 4, { d: 5 }),
