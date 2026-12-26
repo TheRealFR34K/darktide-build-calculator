@@ -36,8 +36,50 @@ local LOW_POWER = 280 -- a weak Brunt's weapon, so the mastery quote runs high
 
 local pending, busy
 
+local GREEN, GOLD, RED, CHAT = "110,230,110", "255,200,60", "255,100,90", "255,242,230"
+local MONEY = { credits = true, plasteel = true, diamantine = true }
+local PHRASES = {
+	["Nothing's been spent"] = GREEN,
+	["All done"] = GREEN,
+	["Not enough"] = RED,
+	["Something stopped partway"] = RED,
+	["Heads up"] = GOLD,
+	["heads up"] = GOLD,
+}
+
+local function colored(text, color)
+	-- Go back to the chat's own colour after, because a reset would lose it for the rest of the line.
+	return string.format("{#color(%s)}%s{#color(%s)}", color, text, CHAT)
+end
+
+-- Makes commands, costs and warnings stand out from the rest of the chat.
+local function highlight(text)
+	text = string.gsub(text, "/build( ?)(%l*)", function (space, word)
+		if word == "yes" or word == "here" then
+			return colored("/build " .. word, GREEN)
+		end
+
+		return colored("/build", GREEN) .. space .. word
+	end)
+	text = string.gsub(text, "(%d+) (%l+)", function (amount, kind)
+		if MONEY[kind] then
+			amount = string.gsub(string.reverse(string.gsub(string.reverse(amount), "(%d%d%d)", "%1,")), "^,", "")
+
+			return colored(amount .. " " .. kind, GOLD)
+		end
+	end)
+
+	for phrase, color in pairs(PHRASES) do
+		text = string.gsub(text, phrase, function (found)
+			return colored(found, color)
+		end)
+	end
+
+	return text
+end
+
 local function say(text, ...)
-	mod:echo("%s", select("#", ...) > 0 and string.format(text, ...) or text)
+	mod:echo("%s", highlight(select("#", ...) > 0 and string.format(text, ...) or text))
 end
 
 -- ---------------------------------------------------------------- the code --
@@ -1504,4 +1546,4 @@ mod:command("build", mod:localize("cmd"), function (...)
 	set_up(rest or text, rest ~= nil)
 end)
 
-mod._test = { dump_value = dump_value, unlock_steps = unlock_steps, hash = hash, read_code = read_code, read_tree = read_tree }
+mod._test = { highlight = highlight, dump_value = dump_value, unlock_steps = unlock_steps, hash = hash, read_code = read_code, read_tree = read_tree }
