@@ -71,11 +71,11 @@ function weaponScores(hand, weapon) {
   };
   const row = (title, cells) => `<tr><th>${title}</th>${cells.map(cell => `<td>${cell}</td>`).join("")}</tr>`;
   return `
-    <table class="score-rows">
+    <div class="score-box"><table class="score-rows">
       ${row("", names)}
       ${row("Base", names.map(name => scoreBadge(base[name])))}
       ${row("With build", names.map(name => scoreBadge(built[name]) + change(name)))}
-    </table>
+    </table></div>
     <p class="scores">Mobility ${scoreBadge(base.Mobility)}</p>
     ${note(`Base is the cheat sheet's score, with the best perks and blessings for each armour. With build uses your own perks,
       blessings, dump stat, curios and talents, so it can go past 10. Both are always on Havoc 40. Bonuses that come and go count for how often they'd really be up.`)}

@@ -55,6 +55,10 @@ The scripts that read the numbers also need files from an installed copy of the 
 
 Only enemies and events you can run into right now are listed. `how-the-numbers-are-made/in-play.json` controls that.
 
+## Other resources
+
+- [Cogmaxxing](https://cogmaxxing.github.io/) by Keet: Darktide bugs, weapon comparisons, melee combos and patch notes, checked against the game's code. Work in progress.
+
 ## The optional mod
 
 `mod/slash_build` is separate, and the calculator doesn't need it. It sets up a build in game from a code. It needs the Darktide Mod Loader and Darktide Mod Framework.
