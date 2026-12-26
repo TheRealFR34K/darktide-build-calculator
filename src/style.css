@@ -625,6 +625,9 @@ tr:has(.star.on) {
   background: var(--amber);
   border-radius: 9px;
 }
+.blessing-bug {
+  margin: 4px 0;
+}
 .bugged {
   margin-bottom: 8px;
   padding: 9px 12px;

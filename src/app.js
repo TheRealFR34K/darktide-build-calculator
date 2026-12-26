@@ -348,6 +348,7 @@ const REDRAW_ACTIONS = {
 const OTHER_ACTIONS = { save: saveBuild, delete: deleteBuild, copy: copyCode, paste: pasteCode };
 
 function clickTalent(nodeId, isStimm) {
+  clearTimeout(restTimer);
   const tree = treeFor(isStimm);
   const node = tree.nodes.find(option => option.id === nodeId);
   build[isStimm ? "stim" : "tal"] = toggleTalent(tree, takenIn(isStimm), node);
@@ -406,12 +407,25 @@ document.addEventListener("click", ({ target }) => {
   }
 });
 
-for (const event of ["mouseover", "focusin"]) {
-  document.addEventListener(event, ({ target }) => {
-    const node = target.closest?.(".node");
-    if (node) showTalentDetails(node.dataset.node, node.dataset.stimm === "1");
-  });
-}
+const showNode = node => showTalentDetails(node.dataset.node, node.dataset.stimm === "1");
+
+document.addEventListener("focusin", ({ target }) => {
+  const node = target.closest?.(".node");
+  if (node) showNode(node);
+});
+
+// A marked talent has a link in the box above the tree. Passing over other talents on the way to it mustn't
+// change the box, so then you have to rest on one for a moment.
+const REST_MS = 400;
+let restTimer;
+
+document.addEventListener("mouseover", ({ target }) => {
+  clearTimeout(restTimer);
+  const node = target.closest?.(".node");
+  if (!node) return;
+  if (find("#talent-details .bug-tag")) restTimer = setTimeout(showNode, REST_MS, node);
+  else showNode(node);
+});
 
 /* ---- Start ---- */
 

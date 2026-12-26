@@ -645,6 +645,9 @@ tr:has(.star.on) {
   background: var(--amber);
   border-radius: 9px;
 }
+.blessing-bug {
+  margin: 4px 0;
+}
 .bugged {
   margin-bottom: 8px;
   padding: 9px 12px;
@@ -1182,7 +1185,7 @@ for (const { nodes, built } of Object.values(GAME.classes)) {
 }
 
 /* ===== logic/known-bugs.js ===== */
-// Talents that don't do what their text says, found by Keet: https://cogmaxxing.github.io/bugs.html
+// Talents and blessings that don't do what their text says, found by Keet: https://cogmaxxing.github.io/bugs.html
 // Only the ones we could also find in the game's code are here. None were tested in the game by us.
 // The details stay on Keet's page, so these only say which kind each one is.
 
@@ -1194,6 +1197,8 @@ const BUGGED_TALENTS = [
   "dauntless_passive_burn_on_melee_hit",
   "dauntless_ability_holy_grenade_smoke",
   "dauntless_passive_sanctification_toughness_damage_taken",
+  "dauntless_keystone_auto_chastise",
+  "adamant_charge",
 ];
 
 const TEXT_IS_OFF = [
@@ -1231,6 +1236,63 @@ const TEXT_IS_OFF = [
   "cryptic_ammo_aura",
   "dauntless_ability_prayer",
   "dauntless_ability_syringe_cleanse",
+  "veteran_smoke_grenade",
+  "zealot_flame_grenade",
+  "zealot_increased_duration",
+  "zealot_shared_fanatic_rage",
+  "zealot_uninterruptible_no_slow_heavies",
+  "zealot_bled_enemies_take_more_damage",
+  "psyker_chain_lightning_improved_target_buff",
+  "psyker_new_mark_passive",
+  "psyker_toughness_on_melee",
+  "ogryn_carapace_armor_trigger_on_zero_stacks",
+  "ogryn_leadbelcher_cooldown_reduction",
+  "ogryn_taunt_shout",
+  "ogryn_taunt_staggers_reduce_cooldown",
+  "adamant_staggers_reduce_damage_taken",
+  "adamant_execution_order_permastack",
+  "cryptic_grenade_ability_arc_grenade",
+  "dauntless_passive_unkillable_revive",
+  "dauntless_passive_double_tag_taunt",
+  "dauntless_ability_prayer_bubble",
+  "dauntless_passive_power_level_and_damage_reduction_on_corruption_heal",
+];
+
+// The same for blessings, by the end of their id. One entry can cover a blessing on every weapon that has it.
+const BUGGED_BLESSINGS = [
+  "chainsword_2h_p2_rending_vs_staggered",
+  "chainsword_2h_p2_bleed_on_activated_hit",
+  "powermaul_p1_block_has_chance_to_stun",
+  "powermaul_p1_staggering_hits_has_chance_to_stun",
+  "powermaul_p2_block_has_chance_to_stun",
+  "powermaul_shield_p1_block_has_chance_to_stun",
+  "ogryn_thumper_p2_power_bonus_on_continuous_fire",
+  "ogryn_thumper_p2_explosion_radius_bonus_on_continuous_fire",
+  "ogryn_thumper_p3_power_bonus_on_continuous_fire",
+  "ogryn_thumper_p3_toughness_on_continuous_fire",
+];
+
+const BLESSING_TEXT_IS_OFF = [
+  "forcesword_2h_p1_warp_charge_power_bonus",
+  "_reduce_fixed_overheat_amount_parent",
+  "_power_bonus_on_first_attack",
+  "_suppression_on_close_kill",
+  "ogryn_gauntlet_p1_crit_chance_bonus_on_melee_kills",
+  "_stagger_count_bonus_damage",
+  "plasmagun_p1_crit_chance_scaled_on_heat",
+  "_chained_weakspot_hits_increases_crit_chance",
+  "_power_scales_with_clip_percentage",
+  "crossbow_p1_power_bonus_on_continuous_fire",
+  "forcestaff_p2_power_bonus_on_continuous_fire",
+  "ogryn_heavystubber_p2_toughness_on_continuous_fire",
+  "flamer_p1_ammo_from_reserve_on_crit",
+  "flamer_pistol_p1_ammo_from_reserve_on_crit",
+  "galvanic_rifle_p1_chained_weakspot_hits_increases_power",
+  "stubrevolver_p1_chained_weakspot_hits_increases_power",
+  "ogryn_thumper_p1_pass_past_armor_on_weapon_special",
+  "ogryn_thumper_p2_pass_past_armor_on_weapon_special",
+  "ogryn_thumper_p3_pass_past_armor_on_weapon_special",
+  "ogryn_thumper_p2_weakspot_projectile_hit_increases_reload_speed",
 ];
 
 // The part of Keet's page for each class.
@@ -1244,6 +1306,15 @@ const KEET_SECTIONS = {
   cryptic: "skitarius",
   dauntless: "sister-novitiate",
 };
+
+const KEET_BUG_PAGE = "https://cogmaxxing.github.io/bugs.html";
+const KEET_WEAPONS_SECTION = "weapons-and-the-game";
+
+function knownBlessingBug(blessingId) {
+  const listed = endings => endings.some(ending => (blessingId || "").endsWith(ending));
+  if (listed(BUGGED_BLESSINGS)) return "bug";
+  return listed(BLESSING_TEXT_IS_OFF) ? "text" : null;
+}
 
 // "bug", "text" or null.
 function knownBug(talentId) {
@@ -5333,6 +5404,19 @@ function addTimers(effect, buffs, add) {
   if (effect.kw) add("Also gives: " + effect.kw.map(inWords).join(", "));
 }
 
+const BUG_LABELS = { bug: "Bugged", text: "Text is off" };
+
+const bugLabel = kind => (kind ? `<span class="bug-tag ${kind}">! ${BUG_LABELS[kind]}</span>` : "");
+
+const keetPageLink = (section, text = "See what's wrong on Keet's page") =>
+  `<a href="${KEET_BUG_PAGE}#${section}" target="_blank" rel="noopener">${text}</a>`;
+
+function blessingBug(blessing) {
+  const kind = knownBlessingBug(blessing?.id);
+  if (!kind) return "";
+  return `<p class="blessing-bug">${bugLabel(kind)} <small>Found by Keet. ${keetPageLink(KEET_WEAPONS_SECTION)}.</small></p>`;
+}
+
 function hiddenDetails(item) {
   const lists = asList(item?.h)
     .map(effectFacts)
@@ -5453,9 +5537,10 @@ function blessingPicker(hand, weapon, index) {
   return `
     <label>Blessing ${index + 1}${dropdown(
       `${hand}.b.${index}`,
-      option("", "None", "") + options.map(blessing => option(blessing.id, blessing.n, chosen[index])).join(""),
+      option("", "None", "") + options.map(blessing => option(blessing.id, blessing.n + (knownBlessingBug(blessing.id) ? " (!)" : ""), chosen[index])).join(""),
     )}</label>
     ${note(gameText(picked?.ds))}
+    ${blessingBug(picked)}
     ${hiddenDetails(picked)}`;
 }
 
@@ -6262,7 +6347,7 @@ function talentPage(isStimm) {
     <div class="bar">
       <b>${pointsSpent(tree, taken)} / ${tree.pts} points</b>
       <button data-action="${isStimm ? "clear-stimm" : "clear-talents"}">Clear</button>
-      <span class="note">Click to take or drop. Hover or tap for the details. Crossed out means it can't go with something you have. <b class="bug-mark">!</b> means it doesn't do what it says.</span>
+      <span class="note">Click to take or drop. Hover or tap for the details. Crossed out means it can't go with something you have. <b class="bug-mark">!</b> means it doesn't do what it says. ${keetPageLink(KEET_SECTIONS[build.cls], "Keet's bug list for this class")}</span>
     </div>
     ${isStimm ? "" : loadoutBox() + buggedBox()}
     <div id="talent-details">Point at a talent to read it.</div>
@@ -6274,15 +6359,8 @@ function talentPage(isStimm) {
     </div>`;
 }
 
-const BUG_LABELS = { bug: "Bugged", text: "Text is off" };
-
-function bugTag(talentId) {
-  const kind = knownBug(talentId);
-  return kind ? `<span class="bug-tag ${kind}">${BUG_LABELS[kind]}</span>` : "";
-}
-
-const keetLink = () =>
-  `<a href="https://cogmaxxing.github.io/bugs.html#${KEET_SECTIONS[build.cls]}" target="_blank" rel="noopener">See what's wrong on Keet's page</a>`;
+const bugTag = talentId => bugLabel(knownBug(talentId));
+const keetLink = () => keetPageLink(KEET_SECTIONS[build.cls]);
 
 // The talents you have that don't do what they say. Keet's page has the details.
 function buggedBox() {
@@ -7463,7 +7541,7 @@ function blessingLists(weapons) {
       const blessings = blessingsFor(weapon);
       const rows = blessings.map(blessing => [
         `<b>${escapeHtml(blessing.n)}</b>`,
-        gameText(blessing.ds) + hiddenDetails(blessing),
+        gameText(blessing.ds) + blessingBug(blessing) + hiddenDetails(blessing),
       ]);
       return `<details class="card">
         <summary><b>${escapeHtml(weapon.family)}</b> blessings (${blessings.length})</summary>
@@ -7831,6 +7909,7 @@ const REDRAW_ACTIONS = {
 const OTHER_ACTIONS = { save: saveBuild, delete: deleteBuild, copy: copyCode, paste: pasteCode };
 
 function clickTalent(nodeId, isStimm) {
+  clearTimeout(restTimer);
   const tree = treeFor(isStimm);
   const node = tree.nodes.find(option => option.id === nodeId);
   build[isStimm ? "stim" : "tal"] = toggleTalent(tree, takenIn(isStimm), node);
@@ -7889,12 +7968,25 @@ document.addEventListener("click", ({ target }) => {
   }
 });
 
-for (const event of ["mouseover", "focusin"]) {
-  document.addEventListener(event, ({ target }) => {
-    const node = target.closest?.(".node");
-    if (node) showTalentDetails(node.dataset.node, node.dataset.stimm === "1");
-  });
-}
+const showNode = node => showTalentDetails(node.dataset.node, node.dataset.stimm === "1");
+
+document.addEventListener("focusin", ({ target }) => {
+  const node = target.closest?.(".node");
+  if (node) showNode(node);
+});
+
+// A marked talent has a link in the box above the tree. Passing over other talents on the way to it mustn't
+// change the box, so then you have to rest on one for a moment.
+const REST_MS = 400;
+let restTimer;
+
+document.addEventListener("mouseover", ({ target }) => {
+  clearTimeout(restTimer);
+  const node = target.closest?.(".node");
+  if (!node) return;
+  if (find("#talent-details .bug-tag")) restTimer = setTimeout(showNode, REST_MS, node);
+  else showNode(node);
+});
 
 /* ---- Start ---- */
 

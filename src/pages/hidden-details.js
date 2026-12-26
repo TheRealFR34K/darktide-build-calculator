@@ -75,6 +75,19 @@ function addTimers(effect, buffs, add) {
   if (effect.kw) add("Also gives: " + effect.kw.map(inWords).join(", "));
 }
 
+const BUG_LABELS = { bug: "Bugged", text: "Text is off" };
+
+const bugLabel = kind => (kind ? `<span class="bug-tag ${kind}">! ${BUG_LABELS[kind]}</span>` : "");
+
+const keetPageLink = (section, text = "See what's wrong on Keet's page") =>
+  `<a href="${KEET_BUG_PAGE}#${section}" target="_blank" rel="noopener">${text}</a>`;
+
+function blessingBug(blessing) {
+  const kind = knownBlessingBug(blessing?.id);
+  if (!kind) return "";
+  return `<p class="blessing-bug">${bugLabel(kind)} <small>Found by Keet. ${keetPageLink(KEET_WEAPONS_SECTION)}.</small></p>`;
+}
+
 function hiddenDetails(item) {
   const lists = asList(item?.h)
     .map(effectFacts)

@@ -1,4 +1,4 @@
-// Talents that don't do what their text says, found by Keet: https://cogmaxxing.github.io/bugs.html
+// Talents and blessings that don't do what their text says, found by Keet: https://cogmaxxing.github.io/bugs.html
 // Only the ones we could also find in the game's code are here. None were tested in the game by us.
 // The details stay on Keet's page, so these only say which kind each one is.
 
@@ -10,6 +10,8 @@ const BUGGED_TALENTS = [
   "dauntless_passive_burn_on_melee_hit",
   "dauntless_ability_holy_grenade_smoke",
   "dauntless_passive_sanctification_toughness_damage_taken",
+  "dauntless_keystone_auto_chastise",
+  "adamant_charge",
 ];
 
 const TEXT_IS_OFF = [
@@ -47,6 +49,63 @@ const TEXT_IS_OFF = [
   "cryptic_ammo_aura",
   "dauntless_ability_prayer",
   "dauntless_ability_syringe_cleanse",
+  "veteran_smoke_grenade",
+  "zealot_flame_grenade",
+  "zealot_increased_duration",
+  "zealot_shared_fanatic_rage",
+  "zealot_uninterruptible_no_slow_heavies",
+  "zealot_bled_enemies_take_more_damage",
+  "psyker_chain_lightning_improved_target_buff",
+  "psyker_new_mark_passive",
+  "psyker_toughness_on_melee",
+  "ogryn_carapace_armor_trigger_on_zero_stacks",
+  "ogryn_leadbelcher_cooldown_reduction",
+  "ogryn_taunt_shout",
+  "ogryn_taunt_staggers_reduce_cooldown",
+  "adamant_staggers_reduce_damage_taken",
+  "adamant_execution_order_permastack",
+  "cryptic_grenade_ability_arc_grenade",
+  "dauntless_passive_unkillable_revive",
+  "dauntless_passive_double_tag_taunt",
+  "dauntless_ability_prayer_bubble",
+  "dauntless_passive_power_level_and_damage_reduction_on_corruption_heal",
+];
+
+// The same for blessings, by the end of their id. One entry can cover a blessing on every weapon that has it.
+const BUGGED_BLESSINGS = [
+  "chainsword_2h_p2_rending_vs_staggered",
+  "chainsword_2h_p2_bleed_on_activated_hit",
+  "powermaul_p1_block_has_chance_to_stun",
+  "powermaul_p1_staggering_hits_has_chance_to_stun",
+  "powermaul_p2_block_has_chance_to_stun",
+  "powermaul_shield_p1_block_has_chance_to_stun",
+  "ogryn_thumper_p2_power_bonus_on_continuous_fire",
+  "ogryn_thumper_p2_explosion_radius_bonus_on_continuous_fire",
+  "ogryn_thumper_p3_power_bonus_on_continuous_fire",
+  "ogryn_thumper_p3_toughness_on_continuous_fire",
+];
+
+const BLESSING_TEXT_IS_OFF = [
+  "forcesword_2h_p1_warp_charge_power_bonus",
+  "_reduce_fixed_overheat_amount_parent",
+  "_power_bonus_on_first_attack",
+  "_suppression_on_close_kill",
+  "ogryn_gauntlet_p1_crit_chance_bonus_on_melee_kills",
+  "_stagger_count_bonus_damage",
+  "plasmagun_p1_crit_chance_scaled_on_heat",
+  "_chained_weakspot_hits_increases_crit_chance",
+  "_power_scales_with_clip_percentage",
+  "crossbow_p1_power_bonus_on_continuous_fire",
+  "forcestaff_p2_power_bonus_on_continuous_fire",
+  "ogryn_heavystubber_p2_toughness_on_continuous_fire",
+  "flamer_p1_ammo_from_reserve_on_crit",
+  "flamer_pistol_p1_ammo_from_reserve_on_crit",
+  "galvanic_rifle_p1_chained_weakspot_hits_increases_power",
+  "stubrevolver_p1_chained_weakspot_hits_increases_power",
+  "ogryn_thumper_p1_pass_past_armor_on_weapon_special",
+  "ogryn_thumper_p2_pass_past_armor_on_weapon_special",
+  "ogryn_thumper_p3_pass_past_armor_on_weapon_special",
+  "ogryn_thumper_p2_weakspot_projectile_hit_increases_reload_speed",
 ];
 
 // The part of Keet's page for each class.
@@ -60,6 +119,15 @@ const KEET_SECTIONS = {
   cryptic: "skitarius",
   dauntless: "sister-novitiate",
 };
+
+const KEET_BUG_PAGE = "https://cogmaxxing.github.io/bugs.html";
+const KEET_WEAPONS_SECTION = "weapons-and-the-game";
+
+function knownBlessingBug(blessingId) {
+  const listed = endings => endings.some(ending => (blessingId || "").endsWith(ending));
+  if (listed(BUGGED_BLESSINGS)) return "bug";
+  return listed(BLESSING_TEXT_IS_OFF) ? "text" : null;
+}
 
 // "bug", "text" or null.
 function knownBug(talentId) {

@@ -101,9 +101,10 @@ function blessingPicker(hand, weapon, index) {
   return `
     <label>Blessing ${index + 1}${dropdown(
       `${hand}.b.${index}`,
-      option("", "None", "") + options.map(blessing => option(blessing.id, blessing.n, chosen[index])).join(""),
+      option("", "None", "") + options.map(blessing => option(blessing.id, blessing.n + (knownBlessingBug(blessing.id) ? " (!)" : ""), chosen[index])).join(""),
     )}</label>
     ${note(gameText(picked?.ds))}
+    ${blessingBug(picked)}
     ${hiddenDetails(picked)}`;
 }
 

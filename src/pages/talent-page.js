@@ -38,7 +38,7 @@ function talentPage(isStimm) {
     <div class="bar">
       <b>${pointsSpent(tree, taken)} / ${tree.pts} points</b>
       <button data-action="${isStimm ? "clear-stimm" : "clear-talents"}">Clear</button>
-      <span class="note">Click to take or drop. Hover or tap for the details. Crossed out means it can't go with something you have. <b class="bug-mark">!</b> means it doesn't do what it says.</span>
+      <span class="note">Click to take or drop. Hover or tap for the details. Crossed out means it can't go with something you have. <b class="bug-mark">!</b> means it doesn't do what it says. ${keetPageLink(KEET_SECTIONS[build.cls], "Keet's bug list for this class")}</span>
     </div>
     ${isStimm ? "" : loadoutBox() + buggedBox()}
     <div id="talent-details">Point at a talent to read it.</div>
@@ -50,15 +50,8 @@ function talentPage(isStimm) {
     </div>`;
 }
 
-const BUG_LABELS = { bug: "Bugged", text: "Text is off" };
-
-function bugTag(talentId) {
-  const kind = knownBug(talentId);
-  return kind ? `<span class="bug-tag ${kind}">${BUG_LABELS[kind]}</span>` : "";
-}
-
-const keetLink = () =>
-  `<a href="https://cogmaxxing.github.io/bugs.html#${KEET_SECTIONS[build.cls]}" target="_blank" rel="noopener">See what's wrong on Keet's page</a>`;
+const bugTag = talentId => bugLabel(knownBug(talentId));
+const keetLink = () => keetPageLink(KEET_SECTIONS[build.cls]);
 
 // The talents you have that don't do what they say. Keet's page has the details.
 function buggedBox() {

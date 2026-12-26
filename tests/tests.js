@@ -1237,6 +1237,21 @@ function testBugTags(check) {
     check(box.includes("Found by Keet") && box.includes(`bugs.html#${KEET_SECTIONS[cls]}"`), `Bug tags: ${id} doesn't credit Keet`);
     check(talentPage(false).includes(" flagged "), `Bug tags: ${id} isn't marked in the tree`);
   }
+  const allBlessings = Object.values(GAME.fams).flat();
+  for (const ending of [...BUGGED_BLESSINGS, ...BLESSING_TEXT_IS_OFF]) {
+    const marked = allBlessings.filter(blessing => blessing.id.endsWith(ending));
+    check(marked.length > 0, `Bug tags: no blessing ends with ${ending}`);
+    for (const blessing of marked) {
+      const text = blessingBug(blessing);
+      check(text.includes("Found by Keet") && text.includes("#weapons-and-the-game"), `Bug tags: ${blessing.id} doesn't credit Keet`);
+    }
+  }
+  const bugKind = (family, name) => knownBlessingBug(GAME.fams[family].find(blessing => blessing.n === name).id);
+  check(bugKind("chainsword_2h_p2", "Opportunist") === "bug", "Bug tags: Opportunist on the Penitent Eviscerator isn't marked");
+  check(bugKind("chainsword_2h_p1", "Opportunist") === null, "Bug tags: Opportunist is only bugged on the Penitent Eviscerator");
+  check(bugKind("powermaul_p3", "Lightning Reflexes") === null, "Bug tags: the Arc Maul's Lightning Reflexes works");
+  check(bugKind("forcesword_p1", "Unstable Power") === null, "Bug tags: Unstable Power's text is only off on the greatsword");
+  check(blessingLists(GAME.weapons).includes("blessing-bug"), "Bug tags: no blessing is marked on the cheat sheet");
   check(knownBug("zealot_martyrdom") === null, "Bug tags: marked a talent that isn't listed");
   build = before;
   function currentTalents(key) {

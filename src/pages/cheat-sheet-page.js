@@ -163,7 +163,7 @@ function blessingLists(weapons) {
       const blessings = blessingsFor(weapon);
       const rows = blessings.map(blessing => [
         `<b>${escapeHtml(blessing.n)}</b>`,
-        gameText(blessing.ds) + hiddenDetails(blessing),
+        gameText(blessing.ds) + blessingBug(blessing) + hiddenDetails(blessing),
       ]);
       return `<details class="card">
         <summary><b>${escapeHtml(weapon.family)}</b> blessings (${blessings.length})</summary>

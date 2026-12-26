@@ -80,6 +80,6 @@ Read this first, because it acts on your account through the game's own menus:
 
 Made by FR34K, with help from Gus, his clanka.
 
-Thanks to Keet, who makes [Cogmaxxing](https://cogmaxxing.github.io/). Keet and his AI assistant checked this calculator against the game's code and found the 16 mistakes fixed in 1.9.2. Keet also found the bugged talents marked in the talent tree. The details are on [Keet's bug page](https://cogmaxxing.github.io/bugs.html).
+Thanks to Keet, who makes [Cogmaxxing](https://cogmaxxing.github.io/). Keet and his AI assistant checked this calculator against the game's code and found the 16 mistakes fixed in 1.9.2. Keet also found the bugged talents and blessings marked with a **!**. The details are on [Keet's bug page](https://cogmaxxing.github.io/bugs.html).
 
 Fan-made and unofficial. Not affiliated with Fatshark or Games Workshop.
