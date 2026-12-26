@@ -63,7 +63,7 @@ Read this first, because it acts on your account through the game's own menus:
 - `/build <code>` makes a new loadout, then lists what's missing and the most it could cost. It spends nothing.
 - `/build here <code>` replaces your selected loadout, after you confirm.
 - `/build yes` is the only thing that spends dockets and materials. It can buy weapons from Brunt's, upgrade them at Hadron's, and sacrifice or discard the spare weapons it just bought.
-- The buying part is new, and has only been tested against a simulated shop.
+- The buying part is new. It worked in the real shop in one test, which turned up a bug that's since been fixed. Read the quote first: maxing one weapon's mastery and building two weapons was quoted at over 1 million dockets.
 
 ---
 

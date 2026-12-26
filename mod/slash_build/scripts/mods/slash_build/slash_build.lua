@@ -31,6 +31,7 @@ local SLOTS = { "slot_primary", "slot_secondary", "slot_attachment_1", "slot_att
 local MAX_STEPS = 16
 local MAX_TRIES = 40 -- buys per weapon while hunting for the right dump stat
 local BATCH = 20 -- misses to collect before sacrificing or discarding them
+local MAX_LEVEL = 380 -- Hadron charges more for stronger weapons, so quote at full power
 local LOW_POWER = 280 -- a weak Brunt's weapon, so the mastery quote runs high
 
 local pending, busy
@@ -358,6 +359,7 @@ local function quote(item, goal)
 		add_costs(total, first.costs)
 
 		list[#list + 1] = first.text
+		copy.baseItemLevel = math.max(copy.baseItemLevel or 0, MAX_LEVEL)
 	end
 
 	local dry = { cap = 0, perks = goal.perks, traits = goal.traits }
@@ -847,7 +849,7 @@ local function plan_weapon(plan, job)
 		end
 
 		local goal = best_goal(job.item, want, book)
-		local start = job.owned or { name = job.item.name, item_type = job.item.item_type, parent_pattern = job.item.parent_pattern, rarity = 1, baseItemLevel = 0, base_stats = {} }
+		local start = job.owned or { name = job.item.name, item_type = job.item.item_type, parent_pattern = job.item.parent_pattern, rarity = 1, baseItemLevel = MAX_LEVEL, base_stats = {} }
 		local total, list = quote(start, goal)
 		local buys = math.max(job.owned and 0 or MAX_TRIES, fodder + (job.owned and 0 or 1))
 
@@ -1447,11 +1449,16 @@ local function run_hadron()
 
 		say(#plan.buys > 0 and "Buying and building. This can take a minute..." or "Hadron's working on it...")
 
-		return buy(1):next(function ()
-			return work(1, 0)
-		end):next(function ()
+		local function equip()
 			return ProfileUtils.get_active_profile_preset_id() ~= plan.preset_id or Items.equip_slot_items(plan.picked)
+		end
+
+		-- Equip before Hadron too, so new weapons are in hand even if an upgrade fails.
+		return buy(1):next(function ()
+			return #plan.buys == 0 or equip()
 		end):next(function ()
+			return work(1, 0)
+		end):next(equip):next(function ()
 			busy = nil
 
 			say("All done. Spent: %s.", cost_text(plan.spent))
