@@ -81,20 +81,34 @@ function faithStats(useSwitches) {
 
 /* ---- Peril (Psyker) ---- */
 
+// Seconds to quell from this much Peril (0 to 1) down to nothing, holding this weapon.
+function quellSeconds(item, stats, peril) {
+  const rules = TIMERS.wc;
+  const havoc = currentDifficulty();
+  const havocSlowdown = (havoc.r && havoc.pl_vent_warp_charge_speed) || 1;
+  return (
+    (rules.vent_duration *
+      (rules.min_vent_time_fraction + (1 - rules.min_vent_time_fraction) * peril) *
+      (item.wc?.vd ?? 1) *
+      multiplier(stats, "vent_warp_charge_speed") *
+      havocSlowdown) /
+    multiplier(stats, "vent_warp_charge_multiplier")
+  );
+}
+
+// Peril from one staff cast, charging included.
+function perilPerCast(weapon, swing, stats) {
+  const cast = (weapon.acts[swing.action].peril || 0) * multiplier(stats, "warp_charge_immediate_amount");
+  const charging = (chargeBefore(weapon, swing.action)?.peril || 0) * multiplier(stats, "warp_charge_over_time_amount");
+  return (cast + charging) * multiplier(stats, "warp_charge_amount");
+}
+
 function perilStats(item, slot, useSwitches) {
   const rules = TIMERS.wc;
   const stats = totalStats(slot, useSwitches);
-  const havoc = currentDifficulty();
   const own = item.wc || {}; // the weapon's own Peril settings
 
-  const havocSlowdown = (havoc.r && havoc.pl_vent_warp_charge_speed) || 1;
-  const quellTime = peril =>
-    (rules.vent_duration *
-      (rules.min_vent_time_fraction + (1 - rules.min_vent_time_fraction) * peril) *
-      (own.vd ?? 1) *
-      multiplier(stats, "vent_warp_charge_speed") *
-      havocSlowdown) /
-    multiplier(stats, "vent_warp_charge_multiplier");
+  const quellTime = peril => quellSeconds(item, stats, peril);
 
   // Peril drains by itself at a different speed above each threshold.
   const drainTime = rules.auto_vent_duration * (own.ad ?? 0.75);

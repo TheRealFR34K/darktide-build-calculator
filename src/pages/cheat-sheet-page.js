@@ -1,7 +1,7 @@
 // "Cheat sheet": every weapon the class can use, with scores, blessings and perks.
 
-const HORDE_SCORING = `<b>Unarmoured and Infested</b> are damage per second into a horde on the difficulty you picked, with half
-  your hits on heads.`;
+const HORDE_SCORING = `<b>Unarmoured and Infested</b> are damage per second into a Havoc 40 horde, whatever difficulty you picked, with half
+  your hits on heads. <b>Flak</b> is three quarters one tough enemy, Vanguards and their Carapace shields included, and one quarter hordes of Scab Bruisers, Dreg Bruisers and Armoured Groaners.`;
 const REAL_FIGHTS = `Everyone gets the same guesses: ${percent(USUAL.headshots)} headshots on tough enemies, a dodge every
   ${EVERY.dodge} seconds, a block every ${EVERY.block}, and time lost to moving. Each blessing's share comes from what sets it
   off, how long it lasts and how fast the weapon hits.`;
@@ -10,10 +10,13 @@ const OTHER_COLUMNS =
   "Mobility is dodges times how far they go. Carapace burst is the best single body hit, with no perks or blessings.";
 const MELEE_SCORING = `${HORDE_SCORING} <b>The rest</b> are one tough enemy: you dodge its attack with your special ready, then
   land what you can before the next one. ${REAL_FIGHTS} ${OTHER_COLUMNS} Stamina is what the weapon adds to your class's own.`;
-const RANGED_SCORING = `${HORDE_SCORING} <b>The rest</b> are damage per second into one enemy. Reloading counts.
+const RANGED_SCORING = `${HORDE_SCORING} <b>The rest</b> are damage per second into one enemy. Reloading counts, staffs have to
+  quell at 100% Peril,
+  and a Meltagun has to sweep its beam from one enemy to the next.
   ${REAL_FIGHTS} ${OTHER_COLUMNS}`;
 
 const SCORE_MEANINGS = [
+  [["11+"], "Fucking obliteration. Only your own build can do this, under With build on the Build tab."],
   [[8, 9, 10], "One of the best in the game at this."],
   [[5, 6, 7], "Solid. You can count on it."],
   [[3, 4], "Gets by. Have a backup plan."],
@@ -125,6 +128,8 @@ function cheatSheetPage() {
       ${isRanged ? "" : `${viewSwitch("perfectParries", "Count perfect parries")}
       <span class="note">Scores the Duelling Swords and Devil's Claws as if you parry every attack, instead of about 1 in 3.</span>`}
     </div>
+    <p class="havoc-note"><b>These scores are for Havoc 40, the hardest the game gets.</b> They show at a glance what holds
+      up there and what doesn't. On lower difficulties, especially against hordes, a weapon with a 2 might do just fine.</p>
     ${note(`${weapons.length} ${slot} weapons ${escapeHtml(currentClass().name)} can equip, scored 1 to 10 against every ${slot}
       weapon in the game, other classes' included${view.ignoreMeta ? `, except the ${META_FAMILIES[slot]}` : ""}. A 10 means nothing beats it by more than about 5%. Each score is that
       weapon built for exactly that armour, with its best perks, blessings and special mode. Bonuses only count for as much

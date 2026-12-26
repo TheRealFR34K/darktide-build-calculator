@@ -227,11 +227,54 @@ th {
 .score.high {
   background: var(--accent);
 }
+.score.over {
+  background: #fff;
+  box-shadow: 0 0 8px var(--accent);
+}
 .score.medium {
   background: var(--amber);
 }
 .score.low {
   background: var(--red);
+}
+
+.havoc-note {
+  max-width: 900px;
+  padding: 8px 12px;
+  border-left: 3px solid var(--accent);
+}
+
+/* Base and With build, on the weapons you picked. */
+.score-rows {
+  margin: 10px 0 6px;
+}
+.score-rows th,
+.score-rows td {
+  padding: 3px 4px;
+  text-align: left;
+  white-space: nowrap;
+  border: 0;
+}
+.score-rows tr:first-child td {
+  font-size: 12px;
+}
+.score-rows small {
+  font-weight: 700;
+}
+.raised {
+  color: var(--accent);
+}
+.lowered {
+  color: var(--red);
+}
+@media (max-width: 640px) {
+  .score-rows th,
+  .score-rows td {
+    padding: 3px 1px;
+  }
+  .score-rows tr:first-child td {
+    font-size: 9px;
+  }
 }
 
 .score-guide {

@@ -45,15 +45,41 @@ function weaponPicker(hand) {
 
 function weaponOptions(hand, weapon) {
   const chosen = build[hand];
-  const score = ratingsOrWait(weapon.slot)?.[weapon.id].score;
   const perks = perksFor(weapon.slot);
 
   return `
-    <p class="scores">${score ? RATING_NAMES.map(name => `${name} ${scoreBadge(score[name])}`).join(" ") : "Working out scores..."}</p>
+    ${weaponScores(hand, weapon)}
     ${dumpStatPicker(hand, weapon)}
     ${[0, 1].map(index => blessingPicker(hand, weapon, index)).join("")}
     ${[0, 1].map(index => perkPicker(hand, perks, index)).join("")}
     ${perkDetails(chosen.p.map(id => perks.find(perk => perk.id === id)))}`;
+}
+
+// The cheat sheet's scores, then the same ones with everything you picked. Arrows show what your build changed.
+function weaponScores(hand, weapon) {
+  const ratings = ratingsOrWait(weapon.slot);
+  if (!ratings) return `<p class="scores">Working out scores...</p>`;
+  const base = ratings[weapon.id].score;
+  const built = onDifficulty(SCORED_ON, () => buildScores(hand, ratings));
+  const names = Object.keys(built);
+
+  const change = name => {
+    const difference = built[name] - base[name];
+    if (!difference) return "";
+    const isUp = difference > 0;
+    return ` <small class="${isUp ? "raised" : "lowered"}">${isUp ? "▲" : "▼"}${Math.abs(difference)}</small>`;
+  };
+  const row = (title, cells) => `<tr><th>${title}</th>${cells.map(cell => `<td>${cell}</td>`).join("")}</tr>`;
+  return `
+    <table class="score-rows">
+      ${row("", names)}
+      ${row("Base", names.map(name => scoreBadge(base[name])))}
+      ${row("With build", names.map(name => scoreBadge(built[name]) + change(name)))}
+    </table>
+    <p class="scores">Mobility ${scoreBadge(base.Mobility)}</p>
+    ${note(`Base is the cheat sheet's score, with the best perks and blessings for each armour. With build uses your own perks,
+      blessings, dump stat, curios and talents, so it can go past 10. Both are always on Havoc 40. Bonuses that come and go count for how often they'd really be up.`)}
+    ${weapon.slot === "melee" ? viewSwitch("perfectParries", "Count perfect parries") : ""}`;
 }
 
 function dumpStatPicker(hand, weapon) {

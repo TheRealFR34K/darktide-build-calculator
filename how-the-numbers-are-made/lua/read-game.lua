@@ -454,6 +454,9 @@ function weapon0(name, roll, dump)
     if a.kind == "charge" then
       x.cd = isn(a.total_time)
     end
+    if ct and name:find("^forcestaff") then
+      x.peril = isn(ct.warp_charge_percent) -- per cast, or for charging all the way up
+    end
     if ct and W.vents then
       add_heat(x, a, ct, charge_level)
     end

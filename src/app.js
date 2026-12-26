@@ -128,10 +128,12 @@ function rememberCurrentBuild() {
 
 // Trying every build takes a second or two, so pages show up first and get their scores right after.
 function ratingsOrWait(slot) {
-  if (areRatingsReady(slot)) return view.ignoreMeta ? scoredWithoutMeta(weaponRatings(slot)) : weaponRatings(slot);
+  const ready = () => onDifficulty(SCORED_ON, () => areRatingsReady(slot));
+  const ratings = () => onDifficulty(SCORED_ON, () => weaponRatings(slot));
+  if (ready()) return view.ignoreMeta ? scoredWithoutMeta(ratings()) : ratings();
   setTimeout(() => {
-    if (areRatingsReady(slot)) return;
-    weaponRatings(slot);
+    if (ready()) return;
+    ratings();
     draw();
   }, 30);
   return null;

@@ -306,7 +306,8 @@ function damageCard(weapon, { enemy, isHead, armour, health, mass }) {
       ];
     });
 
-  const reloadColumn = weapon.vents ? "With reloads and venting" : "With reloads";
+  const isStaff = Object.values(weapon.acts).some(action => action.peril);
+  const reloadColumn = weapon.vents ? "With reloads and venting" : isStaff ? "With quelling" : "With reloads";
   const singleHitRows = attacks
     .filter(attack => attack.isSingle && canHappenOn(attack, armour))
     .map(attack => {

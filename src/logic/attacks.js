@@ -13,6 +13,15 @@ const realDuration = seconds => seconds && seconds < MAX_REAL_DURATION;
 const BEAM_HITS_PER_SECOND = 48;
 const BEAM_WINDDOWN = "action_shoot_braced_winddown";
 const BEAM_CRITS_IN_A_ROW = 5;
+// Hits lost getting the beam onto the next enemy in a horde. Guesses: turning to one beside takes 3 hits (0.06 seconds), and half
+// of them are right behind the last one, which costs nothing because the beam goes through bodies.
+const BEAM_HITS_TO_NEXT = 0.5 * 3;
+
+// A beam stops at the first enemy it touches, so in a horde you sweep: finish one, move to the next.
+function sweptDamage(hits, perHit, enemyHealth) {
+  const hitsPerEnemy = Math.ceil(enemyHealth / perHit) + BEAM_HITS_TO_NEXT;
+  return (hits / hitsPerEnemy) * enemyHealth;
+}
 
 const attackCache = new WeakMap();
 
@@ -386,10 +395,16 @@ function reloadTime(weapon, stats) {
 const isLoadedByHand = (weapon, attack) =>
   attack.kind === "special shell" && Object.values(weapon.acts).some(action => action.k === "ranged_load_special");
 
-// Damage per second once reloads and venting are counted, or null if the attack doesn't use the clip.
+// Damage per second once reloads, venting and quelling are counted, or null if the attack needs none of them.
 function damageWithReloads(weapon, attack, stats, perSecond) {
   const [swing] = attack.swings;
-  const { ammo } = weapon.acts[swing.action];
+  const { ammo, peril } = weapon.acts[swing.action];
+  if (peril && perSecond) {
+    // A staff casts until 100% Peril, then quells all of it. One more cast would blow you up.
+    const casts = Math.ceil(1 / perilPerCast(weapon, swing, stats) - 1e-6);
+    const casting = (casts * secondsPerSwing(swing, stats)) / attackSpeed(stats, weapon);
+    return (perSecond * casting) / (casting + quellSeconds(weapon, stats, 1));
+  }
   const reload = ammo && perSecond ? reloadTime(weapon, stats) : null;
   if (!reload || isLoadedByHand(weapon, attack)) return null;
 
@@ -435,6 +450,7 @@ function swingResult(weapon, attack, swing, stats, armour, hit = {}, crowd = 1, 
     // A maul's blast hits everyone around the first enemy.
     damage += Math.min(blast, most) * (swing.blast.l === POWER_BLAST ? crowd : 1);
   }
+  if (attack.kind === "beam" && crowd > 1 && hit.enemyHealth) return { damage: sweptDamage(hits, damage / hits, most), sawing: 0 };
   damage = Math.min(damage, crowd * most) + sparkDamage;
 
   // Sawing stops the swing in the first enemy, so against a crowd it isn't worth it.

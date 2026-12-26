@@ -18,6 +18,8 @@ function runTests(damageCases, { skipKnownNumbers = false } = {}) {
   if (!skipKnownNumbers) testThunderHammers(check);
   testBlockedTalents(check);
   testUptime(check);
+  testBuildScores(check);
+  testQuelling(check);
   testTreeLayout(check);
   testAbility(check);
   testNoDoubles(check);
@@ -1109,4 +1111,66 @@ function testServoSkulls(check, isClose) {
   check(fire.dur === 15, `Servo-Skulls: the flame lasts ${fire.dur}`);
   check(isClose(damage.hit, 40), `Servo-Skulls: a flame hit on no armour did ${damage.hit}, not 40`);
   check(isClose(damage.perSecond, 40 / 0.45), `Servo-Skulls: the flame did ${damage.perSecond} per second`);
+}
+
+const isCloseTo = (a, b) => Math.abs(a - b) < 1e-6;
+
+// Staffs cast to 100% Peril, then quell. No talents here, so this is a bare Psyker.
+function testQuelling(check) {
+  const before = structuredClone(build);
+  build = emptyBuild("psyker");
+  build.diff = "h40";
+  for (const weapon of GAME.weapons.filter(each => each.id.startsWith("forcestaff"))) {
+    for (const attack of attacksOf(weapon).filter(each => isMainAttack(weapon, each))) {
+      const [swing] = attack.swings;
+      const peril = perilPerCast(weapon, swing, {});
+      check(peril > 0.03 && peril < 0.3, `Quelling: ${weapon.id} ${attack.label} builds ${peril} Peril`);
+      const withQuelling = damageWithReloads(weapon, attack, {}, 100);
+      check(withQuelling > 30 && withQuelling < 95, `Quelling: ${weapon.id} ${attack.label} keeps ${withQuelling}% of its damage`);
+      const lessPeril = damageWithReloads(weapon, attack, { warp_charge_amount: 0.6 }, 100);
+      check(lessPeril >= withQuelling, `Quelling: ${weapon.id} less Peril per cast should never hurt`);
+    }
+  }
+  build = before;
+}
+
+// The Build tab's scores use the build. The cheat sheet's never do.
+function testBuildScores(check) {
+  const before = structuredClone(build);
+  build = emptyBuild("dauntless");
+  build.m.id = "combatsword_p4_m1";
+  applyDumpStats();
+  const ratings = weaponRatings("melee");
+  const cheatSheet = JSON.stringify(ratings[build.m.id].score);
+  const bare = buildScores("m", ratings);
+  build.m.p[0] = perksFor("melee").find(perk => /Damage \(Flak/.test(perk.ds)).id;
+  const withPerk = buildScores("m", ratings);
+  check(withPerk.Flak >= bare.Flak && withPerk.Carapace === bare.Carapace, "Build scores: a Flak perk should only help against Flak");
+  build.tal = currentClass().nodes.filter(node => node.t === "dauntless_passive_melee_hits_dmg").map(node => node.id);
+  check(pickedUpgrades("m").some(upgrade => upgrade.talent === "dauntless_passive_melee_hits_dmg"), "Build scores: talents are left out");
+  check(JSON.stringify(weaponRatings("melee")[build.m.id].score) === cheatSheet, "Build scores: changed the cheat sheet");
+  const best = { "Flak elite": 5, Carapace: 4, "Scab horde": 3, "Dreg horde": 2, "Groaner horde": 1 };
+  check(Math.abs(flakBlend(best, [{ raw: best }]) - 1) < 1e-9, "Scores: the best weapon at every part of Flak should get 100%");
+  check(flakBlend({ ...best, Carapace: 0 }, [{ raw: best }]) < 1, "Scores: Vanguard shields should count towards Flak");
+  const guns = weaponRatings("ranged");
+  const boosted = Object.fromEntries(
+    Object.entries(guns).map(([id, { raw, ...rest }]) => {
+      const parts = Object.entries(raw).map(([name, value]) => [name, isMeta(baseWeapons[id]) ? value * 100 : value]);
+      return [id, { ...rest, raw: Object.fromEntries(parts) }];
+    }),
+  );
+  const fairFlak = ratings => Object.entries(scoredWithoutMeta(ratings)).map(([id, { score }]) => isMeta(baseWeapons[id]) || score.Flak);
+  check(String(fairFlak(guns)) === String(fairFlak(boosted)), "Ignore meta: the Meltagun still changes other guns' Flak scores");
+  check(isCloseTo(sweptDamage(120, 100, 390), (120 / 5.5) * 390), "Beams: 4 hits to kill and 1.5 to move on should be 5.5 per enemy");
+  check(isCloseTo(sweptDamage(120, 1e6, 390), (120 / 2.5) * 390), "Beams: can't waste a whole beam's damage on one enemy and count it");
+  build.diff = SCORED_ON;
+  const onForty = JSON.stringify(rivals());
+  build.diff = DIFFICULTIES[0].id;
+  const locked = onDifficulty(SCORED_ON, () => JSON.stringify(rivals()));
+  check(locked === onForty && build.diff === DIFFICULTIES[0].id, "Scores: should always be on Havoc 40");
+  check(JSON.stringify(rivals()) !== onForty, "Damage: should still go by your difficulty");
+  const known = new Set(Object.values(GAME.classes).flatMap(each => [...each.nodes, ...each.built].map(node => node.t)));
+  for (const talent of Object.keys(TALENT_SHARES)) check(known.has(talent), `Build scores: no talent called ${talent}`);
+  build = before;
+  applyDumpStats();
 }

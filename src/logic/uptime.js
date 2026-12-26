@@ -137,8 +137,12 @@ const TRIGGERS = /^on_(hit|kill|sweep_finish|shoot|critical_strike|successful_do
 
 // The share of its full bonus a blessing gives on average, from 0 to 1.
 function shareOfBonus(upgrade, buff, fight) {
+  if (upgrade.isTalent) {
+    const share = TALENT_SHARES[upgrade.talent]; // see build-ratings.js
+    if (share != null) return typeof share === "function" ? share(fight, buff) : share;
+  }
   if (buff.k === "on") return 1;
-  const special = SHARES[upgrade.name];
+  const special = upgrade.isTalent ? null : SHARES[upgrade.name];
   const known = typeof special === "function" ? special(fight) : special;
   if (known != null) return known;
 

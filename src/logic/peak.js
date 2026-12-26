@@ -20,13 +20,17 @@ for (const enemy of GAME.breeds) {
 function rivals() {
   const horde = id => {
     const enemy = enemiesById[id];
-    return { crowd: HORDE_SIZE, mass: enemyMass(enemy), health: healthNow(enemy), tags: ["horde"] };
+    return { crowd: HORDE_SIZE, mass: enemyMass(enemy), health: healthNow(enemy), tags: enemy.tg };
   };
   const single = tags => ({ crowd: 1, mass: 1, tags });
   return [
     { name: "Unarmoured", armour: UNARMOURED, ...horde("chaos_newly_infected") },
     { name: "Infested", armour: INFESTED, ...horde("chaos_poxwalker") },
     { name: "Flak", armour: FLAK, stagger: 3, ...single(["elite"]) },
+    // These count for part of the Flak score, see ratings.js. Scabs and Groaners have bare heads, Dregs only have helmets.
+    { name: "Groaner horde", armour: FLAK, headArmour: UNARMOURED, ...horde("chaos_armored_infected") },
+    { name: "Scab horde", armour: FLAK, headArmour: UNARMOURED, ...horde("renegade_melee") },
+    { name: "Dreg horde", armour: UNARMOURED, headArmour: FLAK, ...horde("cultist_melee") },
     { name: "Maniac", armour: MANIAC, stagger: 3, ...single(["special"]) },
     { name: "Carapace", armour: CARAPACE, stagger: 1, ...single(["elite", "ogryn"]) },
     { name: "Unyielding", armour: UNYIELDING, ...single(["monster"]) },
@@ -121,7 +125,8 @@ function damageWith(weapon, attack, rival, upgrades) {
   let cases = [{ chance: 1, switched: new Map() }];
   for (const upgrade of upgrades) {
     const share = Math.max(0, ...upgrade.buffs.filter(isSometimesOn).map(buff => upgradeShare(upgrade, buff, fight)));
-    if (!share || share === 1) continue;
+    // Talents always count as their average: trying each of them on and off would take forever.
+    if (!share || share === 1 || upgrade.isTalent) continue;
     cases = cases.flatMap(({ chance, switched }) => [
       { chance: chance * share, switched: new Map([...switched, [upgrade, 1]]) },
       { chance: chance * (1 - share), switched: new Map([...switched, [upgrade, 0]]) },
@@ -202,9 +207,9 @@ function damageAt(weapon, attack, rival, upgrades, switched) {
     return damageInOpenings(weapon, attack, stats, rival, hit, fight.heads) + tickDamagePerSecond(1);
   }
 
-  const damageOn = target => damagePerSecond(weapon, attack, stats, rival.armour, target, rival.crowd, mass) || 0;
-  const offHead = damageOn({ ...hit, weakspot: false, freeKills: 0 });
-  let damage = fight.heads * damageOn(hit) + (1 - fight.heads) * offHead;
+  const damageOn = (target, armour) => damagePerSecond(weapon, attack, stats, armour, target, rival.crowd, mass) || 0;
+  const offHead = damageOn({ ...hit, weakspot: false, freeKills: 0 }, rival.armour);
+  let damage = fight.heads * damageOn(hit, rival.headArmour ?? rival.armour) + (1 - fight.heads) * offHead;
   if (rival.crowd > 1 && poison && attack.ranged)
     damage = poisonedDamage(weapon, attack, stats, rival, poisonTick, damage);
   if (attack.isCharged) damage = damageWithMaceBlasts(weapon, attack, stats, rival, damage);

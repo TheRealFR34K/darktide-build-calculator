@@ -11,8 +11,9 @@ Build planner and damage calculator for Warhammer 40,000: Darktide, for every cl
 - Full talent trees, weapons, marks, blessings, perks and curios for each class
 - Your damage against any enemy, including brittle, marked, staggered or burning ones
 - What staggers any enemy, for how long, and a combo builder for your melee weapon
-- A cheat sheet that scores every weapon 1 to 10 against each armour type, counting bonuses only as often as they'd really run, with the build that gets it there
-- Bleed, burn, grenades, full Meltagun beams, Plasma Gun heat, and damage per second with reloads and venting counted
+- A cheat sheet that scores every weapon 1 to 10 against each armour type on Havoc 40, counting bonuses only as often as they'd really run, with the build that gets it there
+- The same scores for your own build, with your perks, blessings, curios and talents
+- Bleed, burn, grenades, full Meltagun beams, Plasma Gun heat, and damage per second with reloads, venting and quelling counted
 - Maelstrom and Havoc modifiers, Blight Marks, and the live event
 - What enemies do to you, on any difficulty or Havoc rank
 - What each class gets for free, before any talents

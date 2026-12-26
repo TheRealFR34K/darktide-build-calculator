@@ -39,7 +39,21 @@ function rateWeapon(weapon) {
 
 const ratingCache = {}; // slot, class crit and horde toughness -> weapon id -> { raw, peaks, score, burst }
 
-// Every melee or ranged weapon's scores for your class, on the difficulty you picked.
+// Every score is on Havoc 40, whatever difficulty you picked: on easy ones hordes fall over to anything, so half the
+// weapons look great.
+const SCORED_ON = "h40";
+
+function onDifficulty(id, run) {
+  const picked = build.diff;
+  build.diff = id;
+  try {
+    return run();
+  } finally {
+    build.diff = picked;
+  }
+}
+
+// Every melee or ranged weapon's scores for your class, on the current difficulty.
 function weaponRatings(slot) {
   return (ratingCache[ratingKey(slot)] ??= rateEveryWeapon(slot));
 }
@@ -51,10 +65,33 @@ function ratingKey(slot) {
   return JSON.stringify([slot, currentClass().base.crit, build.cls === "psyker", horde, slot === "melee" && view.perfectParries]);
 }
 
+// Flak is mostly elites, but Scab and Dreg Bruisers come in hordes, and Moebian 21st puts armour on every Groaner and Poxwalker.
+// So hordes count for a quarter of the score. How much each enemy counts is a guess.
+const FLAK_PARTS = { "Flak elite": 7, Vanguard: 2, "Scab horde": 1, "Dreg horde": 1, "Groaner horde": 1 };
+
+// A Scab Vanguard is Flak behind a Carapace shield with its own health (renegade_vanguard_shield_template.lua).
+const VANGUARD_SHIELD = 700 / (700 + 1675);
+
+// Each part is compared with the best weapon at it, because damage in one opening and damage per second don't add up.
+function flakBlend(raw, ratings) {
+  const shares = Object.values(FLAK_PARTS).reduce((total, share) => total + share);
+  return Object.entries(FLAK_PARTS).reduce((total, [part, share]) => {
+    const against = name => raw[name] / Math.max(...ratings.map(rating => rating.raw[name]));
+    const amount =
+      part === "Vanguard"
+        ? VANGUARD_SHIELD * against("Carapace") + (1 - VANGUARD_SHIELD) * against("Flak elite")
+        : against(part);
+    return total + (share / shares) * amount;
+  }, 0);
+}
+
 function rateEveryWeapon(slot) {
   const weapons = GAME.weapons.filter(weapon => weapon.slot === slot);
   const ratings = Object.fromEntries(weapons.map(weapon => [weapon.id, rateWeapon(weapon)]));
-  for (const name of RATING_NAMES) scoreAgainstBest(Object.values(ratings), name);
+  const all = Object.values(ratings);
+  for (const { raw } of all) raw["Flak elite"] = raw.Flak;
+  for (const { raw } of all) raw.Flak = flakBlend(raw, all);
+  for (const name of RATING_NAMES) scoreAgainstBest(all, name);
   return ratings;
 }
 
@@ -76,14 +113,14 @@ const withoutMetaCache = new WeakMap();
 // The same ratings, scored against the best weapon that isn't meta.
 function scoredWithoutMeta(ratings) {
   if (!withoutMetaCache.has(ratings)) {
-    const copies = Object.fromEntries(Object.entries(ratings).map(([id, rating]) => [id, { ...rating, score: {} }]));
+    const copies = Object.fromEntries(
+      Object.entries(ratings).map(([id, rating]) => [id, { ...rating, raw: { ...rating.raw }, score: {} }]),
+    );
     const others = Object.keys(copies).filter(id => !isMeta(baseWeapons[id]));
+    const fair = others.map(id => copies[id]);
+    for (const { raw } of Object.values(copies)) raw.Flak = flakBlend(raw, fair);
     for (const name of RATING_NAMES) {
-      scoreAgainstBest(
-        Object.values(copies),
-        name,
-        others.map(id => copies[id]),
-      );
+      scoreAgainstBest(Object.values(copies), name, fair);
     }
     withoutMetaCache.set(ratings, copies);
   }

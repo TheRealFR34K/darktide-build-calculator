@@ -28,7 +28,7 @@ const card = (title, body, className = "") => `<section class="card ${className}
 const note = text => `<p class="note">${text}</p>`;
 
 const scoreBadge = (score, details = "") => {
-  const level = score >= 8 ? "high" : score >= 5 ? "medium" : "low";
+  const level = score > 10 || score === "11+" ? "over" : score >= 8 ? "high" : score >= 5 ? "medium" : "low";
   return `<span class="score ${level}" title="${escapeHtml(details)}">${score}</span>`;
 };
 
