@@ -612,6 +612,7 @@ tr:has(.star.on) {
   right: -8px;
 }
 .node.flagged.bug::after,
+.bug-mark.bug,
 .bug-tag.bug {
   color: #fff;
   background: #a83a28;
@@ -624,6 +625,54 @@ tr:has(.star.on) {
   color: #14170f;
   background: var(--amber);
   border-radius: 9px;
+}
+option.flagged {
+  color: var(--amber);
+}
+option.flagged.bug {
+  color: #ff8a75;
+}
+@supports (appearance: base-select) {
+  .blessing-select,
+  .blessing-select::picker(select) {
+    appearance: base-select;
+  }
+  .blessing-select::picker(select) {
+    padding: 0;
+    color: var(--text);
+    background: var(--field);
+    border: 1px solid var(--accent);
+    border-radius: 5px;
+  }
+  .blessing-select {
+    align-items: center;
+    padding: 5px 12px;
+  }
+  .blessing-select::picker-icon {
+    content: "";
+    width: 6px;
+    height: 6px;
+    margin-top: -4px;
+    margin-right: -6px;
+    border: solid var(--text);
+    border-width: 0 2px 2px 0;
+    transform: rotate(45deg);
+  }
+  .blessing-select option {
+    padding: 4px 12px;
+  }
+  .blessing-select option.flagged {
+    color: inherit;
+  }
+  .blessing-select option::checkmark {
+    display: none;
+  }
+  .blessing-select option:is(:hover, :focus-visible) {
+    background: var(--line);
+  }
+  .blessing-select option:checked {
+    font-weight: 700;
+  }
 }
 .blessing-bug {
   margin: 4px 0;

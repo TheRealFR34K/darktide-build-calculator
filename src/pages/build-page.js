@@ -93,16 +93,23 @@ function dumpStatPicker(hand, weapon) {
   return `<label>Dump stat${dropdown(hand + ".d", options)}</label>${note(summary)}`;
 }
 
+// Newer browsers draw the circle inside the list. Older ones keep only the text, so there the whole line gets the colour.
+function blessingOption(blessing, chosen) {
+  const kind = knownBlessingBug(blessing.id);
+  if (!kind) return option(blessing.id, blessing.n, chosen);
+  return `<option value="${escapeHtml(blessing.id)}" class="flagged ${kind}"${blessing.id === chosen ? " selected" : ""}>${escapeHtml(blessing.n)} <span class="bug-mark ${kind}">!</span></option>`;
+}
+
 function blessingPicker(hand, weapon, index) {
   const chosen = build[hand].b;
   const all = blessingsFor(weapon);
   const options = all.filter(blessing => blessing.id !== chosen[1 - index]);
   const picked = all.find(blessing => blessing.id === chosen[index]);
   return `
-    <label>Blessing ${index + 1}${dropdown(
-      `${hand}.b.${index}`,
-      option("", "None", "") + options.map(blessing => option(blessing.id, blessing.n + (knownBlessingBug(blessing.id) ? " (!)" : ""), chosen[index])).join(""),
-    )}</label>
+    <label>Blessing ${index + 1}<select class="blessing-select" data-field="${hand}.b.${index}">
+      <button><selectedcontent></selectedcontent></button>
+      ${option("", "None", "")}${options.map(blessing => blessingOption(blessing, chosen[index])).join("")}
+    </select></label>
     ${note(gameText(picked?.ds))}
     ${blessingBug(picked)}
     ${hiddenDetails(picked)}`;

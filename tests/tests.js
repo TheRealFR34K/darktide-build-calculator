@@ -1251,6 +1251,9 @@ function testBugTags(check) {
   check(bugKind("chainsword_2h_p1", "Opportunist") === null, "Bug tags: Opportunist is only bugged on the Penitent Eviscerator");
   check(bugKind("powermaul_p3", "Lightning Reflexes") === null, "Bug tags: the Arc Maul's Lightning Reflexes works");
   check(bugKind("forcesword_p1", "Unstable Power") === null, "Bug tags: Unstable Power's text is only off on the greatsword");
+  const eviscerator = GAME.weapons.find(weapon => weapon.fam === "chainsword_2h_p2");
+  const picker = blessingPicker("m", eviscerator, 0);
+  check((picker.match(/bug-mark bug/g) || []).length === 2, "Bug tags: the blessing list doesn't mark the Eviscerator's two bugged blessings");
   check(blessingLists(GAME.weapons).includes("blessing-bug"), "Bug tags: no blessing is marked on the cheat sheet");
   check(knownBug("zealot_martyrdom") === null, "Bug tags: marked a talent that isn't listed");
   build = before;
