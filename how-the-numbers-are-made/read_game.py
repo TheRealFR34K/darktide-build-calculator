@@ -143,6 +143,10 @@ def dump_stat_changes(game, template, weapon):
     return changes
 
 
+# These have their own blessings, even though they share the Kickback's name in the files.
+BLESSING_FAMILIES = {"ogryn_thumper_p1_m2": "ogryn_thumper_p2", "ogryn_thumper_p1_m3": "ogryn_thumper_p3"}
+
+
 def read_weapons(game, weapons):
     found = []
     for item in weapons:
@@ -397,6 +401,8 @@ def main(data, source):
     game = Game(source, pickle.loads((data / "strings.pkl").read_bytes()))
     traits = released.read_json(data / "traits_items.json")
     weapons, unconfirmed = released.split_weapons(released.read_json(data / "weplist.json"), data)
+    for weapon in weapons:
+        weapon["fam"] = BLESSING_FAMILIES.get(weapon["id"], weapon["fam"])
 
     blessings, perks = read_blessings_and_perks(game, traits, weapons)
     classes = read_classes(game)

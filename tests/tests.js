@@ -20,6 +20,7 @@ function runTests(damageCases, { skipKnownNumbers = false } = {}) {
   testUptime(check);
   testBuildScores(check);
   testQuelling(check);
+  testAgainstCogmaxxing(check);
   testTreeLayout(check);
   testAbility(check);
   testNoDoubles(check);
@@ -857,15 +858,15 @@ function testSpecialEffects(check) {
   check(labels.includes("Light combo, blasts when charged"), "Mace: the blasts aren't tried on hordes");
 }
 
-// Toggling a chainsword takes 0.4 s, then holding a heavy takes 0.5 s.
+// Toggling a chainsword takes 0.4 s, then holding a heavy takes 0.5 s. Each wait rounds up to the game's next step, 52 a second.
 function testComboTiming(check, isClose) {
   useBuild("veteran");
   changeWeapon("m", "chainsword_p1_m1");
   applyDumpStats();
   const [light, special, heavy] = comboStepsFor(equipped("m"), ["light", "special", "heavy"]).steps;
-  check(light.before === 0, `Combo: the first light waited ${light.before} s`);
-  check(isClose(special.before, 0.45 / 1.02), `Combo: the special came ${special.before} s after the light`);
-  check(isClose(heavy.before, 0.9), `Combo: the heavy came ${heavy.before} s after the special`);
+  check(isClose(light.before, 1 / 52), `Combo: the first light waited ${light.before} s`);
+  check(isClose(special.before, 23 / 52), `Combo: the special came ${special.before} s after the light`);
+  check(isClose(heavy.before, 21 / 52 + 26 / 52), `Combo: the heavy came ${heavy.before} s after the special`);
 }
 
 // Every melee weapon has to be able to do a long mixed combo without breaking.
@@ -1132,6 +1133,72 @@ function testQuelling(check) {
     }
   }
   build = before;
+}
+
+// Attack speeds, reloads and the mistakes Keet found (issue #1). Keet worked out the same numbers separately for Cogmaxxing.
+function testAgainstCogmaxxing(check) {
+  const isNear = (value, expected, most) => Math.abs(value - expected) <= most;
+  const perSecond = (id, label) => {
+    const { swings } = attacksOf(weaponsById[id]).find(attack => attack.isCombo && attack.label === label);
+    return swings.length / swings.reduce((total, swing) => total + swing.time, 0);
+  };
+  for (const [id, light, heavy] of [
+    ["combatsword_p4_m1", 1.84, 0.99],
+    ["combataxe_p2_m2", 2.23, 1.35],
+    ["thunderhammer_2h_p1_m1", 1.27, 0.83],
+  ]) {
+    check(isNear(perSecond(id, "Light combo"), light, 0.006), `Attack speed: ${id} light ${perSecond(id, "Light combo")}, not ${light}`);
+    check(isNear(perSecond(id, "Heavy combo"), heavy, 0.006), `Attack speed: ${id} heavy ${perSecond(id, "Heavy combo")}, not ${heavy}`);
+  }
+  for (const [id, damage] of [["lasgun_p2_m1", 492], ["lasgun_p2_m2", 393], ["lasgun_p2_m3", 590]]) {
+    const { profile } = attacksOf(weaponsById[id]).find(attack => attack.swings[0].action === "action_shoot_hip_charged").swings[0];
+    const dealt = hitDamage(profile, 1, ARMOUR_IDS.indexOf("unarmored"), {}, { ranged: true });
+    check(isNear(dealt, damage, 1), `Charged shot: ${id} does ${dealt}, not ${damage}`);
+  }
+  const reload = reloadTime(weaponsById.ogryn_heavystubber_p1_m1, {});
+  check(isNear(reload, 5.6 / 1.3, 0.01), `Reload: the stubber takes ${reload} seconds`);
+
+  const firstHit = (id, action, label, target = 1) =>
+    weaponsById[id].acts[action].p.find(profile => profile.l === label).t.at(target - 1).d;
+  for (const [id, action, label, target, expected] of [
+    ["powermaul_p1_m1", "action_special_action", "stick tick", 1, 62.5],
+    ["ogryn_thumper_p1_m2", "action_shoot_hip", "blast edge", 1, 180],
+    ["ogryn_gauntlet_p1_m1", "action_execute_special", "blast edge", 1, 75],
+    ["maul_2h_p1_m1", "action_special_activation_1", "hit", 1, 50],
+    ["combatsword_shield_p1_m1", "action_light_3", "hit", 0, 16.5],
+  ]) {
+    const dealt = firstHit(id, action, label, target);
+    check(isNear(dealt, expected, 0.01), `${id} ${label}: ${dealt}, not ${expected}`);
+  }
+  check(weaponsById.flamer_pistol_p1_m1.acts.action_shoot_braced_special.ammo === 2, "Hand Flamer: the special should cost 2 ammo");
+  for (const [id, clip] of [["dual_autopistols_p1_m1", 60], ["dual_shivs_p1_m1", 2]]) {
+    check(weaponsById[id].clip === clip, `Clip: ${id} holds ${weaponsById[id].clip}, not ${clip}`);
+  }
+  const has = (id, name) => blessingsFor(weaponsById[id]).some(blessing => blessing.id.includes(name));
+  check(has("ogryn_thumper_p1_m2", "grenades_stick_to_monsters"), "Rumbler: its own blessings are missing");
+  check(!has("ogryn_thumper_p1_m1", "grenades_stick_to_monsters"), "Kickback: has the Rumbler's blessings");
+  const cycler = GAME.fams.powersword_p1.find(blessing => blessing.n === "Power Cycler");
+  check(cycler.b.every(buff => buff.k === "stack" && buff.m === 2), "Power Cycler: should build up twice");
+
+  const talents = Object.values(GAME.classes).flatMap(({ nodes }) => nodes);
+  const adds = (id, stat) =>
+    talents.find(talent => talent.t === id).b.filter(buff => buff.s === stat).reduce((total, buff) => total + buff.v, 0);
+  for (const talent of talents.filter(option => option.ds === "+25 Toughness.")) {
+    check(talent.b[0].v === 25, `${talent.n}: adds ${talent.b[0].v} Toughness, not 25`);
+  }
+  for (const [id, stat, expected] of [
+    ["veteran_combat_ability_revive_nearby_allies", "shout_radius_modifier", 0],
+    ["dauntless_passive_toughness_boost", "toughness", 0],
+    ["ogryn_fully_charged_attacks_gain_damage_and_stagger", "melee_damage", 0.3],
+    ["zealot_more_damage_when_low_on_stamina", "melee_damage", 0.2],
+    ["ogryn_blo_wield_speed", "wield_speed", 0],
+    ["psyker_kills_stack_other_weapon_damage", "melee_damage", 0],
+    ["psyker_throwing_knives_cast_speed", "psyker_throwing_knife_speed_modifier", 0],
+    ["cryptic_redline", "rending_multiplier", 0],
+    ["cryptic_redline_rending", "rending_multiplier", 0.15],
+  ]) {
+    check(isNear(adds(id, stat), expected, 1e-9), `${id}: ${stat} is ${adds(id, stat)}, not ${expected}`);
+  }
 }
 
 // The Build tab's scores use the build. The cheat sheet's never do.

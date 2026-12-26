@@ -59,6 +59,12 @@ Only enemies and events you can run into right now are listed. `how-the-numbers-
 
 - [Cogmaxxing](https://cogmaxxing.github.io/) by Keet: Darktide bugs, weapon comparisons, melee combos and patch notes, checked against the game's code. Work in progress.
 
+## License
+
+The code is free to use, change and share under the [MIT license](LICENSE). Keep the license notice with any copy.
+
+That only covers our own work. Darktide's names, text and numbers belong to Fatshark and Games Workshop.
+
 ## The optional mod
 
 `mod/slash_build` is separate, and the calculator doesn't need it. It sets up a build in game from a code. It needs the Darktide Mod Loader and Darktide Mod Framework.
@@ -73,5 +79,7 @@ Read this first, because it acts on your account through the game's own menus:
 ---
 
 Made by FR34K, with help from Gus, his clanka.
+
+Thanks to Keet, who makes [Cogmaxxing](https://cogmaxxing.github.io/). Keet and his AI assistant checked this calculator against the game's code and found the 16 mistakes fixed in 1.9.2.
 
 Fan-made and unofficial. Not affiliated with Fatshark or Games Workshop.

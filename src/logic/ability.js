@@ -111,7 +111,10 @@ const ABILITY_BONUSES = {
     { from: 4, until: null, buffs: [flatBonus("ranged_critical_strike_chance", 0.15)] },
   ],
   cryptic_damage_on_ability: () => [during(10, adds("damage", 0.15))],
-  cryptic_redline_strength: () => [during(10, adds("power_level_modifier", 0.2))],
+  cryptic_redline_strength: () => {
+    const charges = ownTalents().some(talent => talent.t === "cryptic_redline_extra_max_stacks") ? 5 : 4;
+    return [during(10, adds("power_level_modifier", 0.05 * charges))];
+  },
   // The Chordclaw's bonuses are for its own strike, not your weapon.
   cryptic_chordclaw: () => [],
 

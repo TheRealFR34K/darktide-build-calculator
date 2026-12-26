@@ -132,7 +132,9 @@ local function balance(b)
 end
 
 -- one attack profile, resolved at the given stat rolls
-function prof(p, lv, pl, ranged)
+-- Some guns pierce armour better the more charged the shot is. That's only for damage, not stagger.
+-- ranged is true for shots, or "near" for blasts and shouts that get weaker with distance, which keeps their full strength.
+function prof(p, lv, pl, ranged, charge)
   lv = lv or {}
   pl = pl or 500
   local o = {
@@ -148,7 +150,12 @@ function prof(p, lv, pl, ranged)
   }
   o.sg = stagger_rules(p, lv)
   local tg = p.targets or {}
-  local n = math.min(math.max(#tg + 2, 4), 8)
+  -- The last one has to be the default target, because it stands in for every enemy after it.
+  local listed = #tg
+  for i in pairs(lv.targets or {}) do
+    listed = math.max(listed, isn(i) or 0)
+  end
+  local n = math.max(listed + 1, 4)
   for i = 1, n do
     local ts = DP.target_settings(p, i)
     if not ts then
@@ -169,9 +176,11 @@ function prof(p, lv, pl, ranged)
     end
     if ranged then
       e.d = D(0)
-      e.f = D(1)
-      e.af = {}
-      e.cf = {}
+      if ranged ~= "near" then
+        e.f = D(1)
+        e.af = {}
+        e.cf = {}
+      end
     else
       e.d = D(nil)
     end
@@ -186,11 +195,11 @@ function prof(p, lv, pl, ranged)
       e.ic[j] = DP.armor_damage_modifier("impact", p, ts, lv, a, true, ranged and 0 or nil)
     end
     for j, a in ipairs(TA) do
-      e.a[j] = DP.armor_damage_modifier("attack", p, ts, lv, a, false, ranged and 0 or nil, false, nil)
-      e.c[j] = DP.armor_damage_modifier("attack", p, ts, lv, a, true, ranged and 0 or nil, false, nil)
-      if ranged then
-        e.af[j] = DP.armor_damage_modifier("attack", p, ts, lv, a, false, 1, false, nil)
-        e.cf[j] = DP.armor_damage_modifier("attack", p, ts, lv, a, true, 1, false, nil)
+      e.a[j] = DP.armor_damage_modifier("attack", p, ts, lv, a, false, ranged and 0 or nil, false, charge)
+      e.c[j] = DP.armor_damage_modifier("attack", p, ts, lv, a, true, ranged and 0 or nil, false, charge)
+      if e.af then
+        e.af[j] = DP.armor_damage_modifier("attack", p, ts, lv, a, false, 1, false, charge)
+        e.cf[j] = DP.armor_damage_modifier("attack", p, ts, lv, a, true, 1, false, charge)
       end
     end
     e.fb = {}
@@ -465,7 +474,7 @@ function weapon0(name, roll, dump)
       if type(p) ~= "table" or not p.targets then
         return
       end
-      local ok, r = pcall(prof, p, lerpfor(an, p), (pl or a.power_level or 500) * charge_level, ranged)
+      local ok, r = pcall(prof, p, lerpfor(an, p), (pl or a.power_level or 500) * charge_level, ranged, charge_level)
       if not ok then
         ERR[an .. ":" .. tostring(p.name)] = r
         return
@@ -476,10 +485,14 @@ function weapon0(name, roll, dump)
       end
       x.p[#x.p + 1] = r
     end
+    local function add_edge(lbl, blast, extra)
+      add(lbl, blast.damage_profile, extra, blast.damage_falloff and "near")
+    end
     if a.kind == "push" then
       add("push", a.inner_damage_profile)
     else
-      add("hit", a.damage_profile, nil, nil)
+      local shout = a.kind == "weapon_shout" and a.damage_profile
+      add("hit", a.damage_profile, nil, shout and shout.ranges and "near")
     end
     add("powered", a.damage_profile_special_active)
     -- Some weapons hit harder with the hit that stops the swing.
@@ -518,9 +531,11 @@ function weapon0(name, roll, dump)
         add(
           k:find("special") and "rev tick" or "stick tick",
           s.damage.damage_profile,
-          { cnt = isn(s.damage.instances), dur = isn(s.duration), always = s.always_sticky or nil }
+          { cnt = isn(s.damage.instances), dur = isn(s.duration), always = s.always_sticky or nil },
+          nil,
+          PLS.default_power_level
         )
-        add(k:find("special") and "rev finish" or "stick finish", s.damage.last_damage_profile)
+        add(k:find("special") and "rev finish" or "stick finish", s.damage.last_damage_profile, nil, nil, PLS.default_power_level)
       end
     end
     local fcs = {}
@@ -541,7 +556,7 @@ function weapon0(name, roll, dump)
           local ex = im.explosion_template
           if type(ex) == "table" then
             add(lbl .. " blast", ex.close_damage_profile)
-            add(lbl .. " blast edge", ex.damage_profile)
+            add_edge(lbl .. " blast edge", ex)
           end
         end
         for _, blast in ipairs(type(im) == "table" and blasts_inside_enemy(h.damage) or {}) do
@@ -551,13 +566,13 @@ function weapon0(name, roll, dump)
           if prof(close).t[1].d > 0 then
             add(lbl .. " " .. blast.label, close, extra)
             if edge ~= close then
-              add(lbl .. " " .. blast.label .. " edge", edge, extra)
+              add_edge(lbl .. " " .. blast.label .. " edge", blast.template, extra)
             end
           end
         end
         local pe = h.damage.penetration
         if type(pe) == "table" and type(pe.exit_explosion_template) == "table" then
-          add(lbl .. " exit blast", pe.exit_explosion_template.damage_profile)
+          add_edge(lbl .. " exit blast", pe.exit_explosion_template)
         end
       end
       dmg("shot", f.hit_scan_template)
@@ -572,24 +587,26 @@ function weapon0(name, roll, dump)
             add("projectile", pd.impact.damage_profile, nil, nil, isn(pd.impact.power_level))
             if type(pd.impact.explosion_template) == "table" then
               add("blast", pd.impact.explosion_template.close_damage_profile)
-              add("blast edge", pd.impact.explosion_template.damage_profile)
+              add_edge("blast edge", pd.impact.explosion_template)
             end
           end
           if type(pd.fuse) == "table" and type(pd.fuse.explosion_template) == "table" then
             add("blast", pd.fuse.explosion_template.close_damage_profile)
-            add("blast edge", pd.fuse.explosion_template.damage_profile)
+            add_edge("blast edge", pd.fuse.explosion_template)
           end
         end
       end
       if type(f.beam_template) == "table" and type(f.beam_template.damage) == "table" then
         add("beam", f.beam_template.damage.impact.damage_profile, nil, true)
       end
-      if
-        type(f.flamer_gas_template) == "table"
-        and type(f.flamer_gas_template.damage) == "table"
-        and type(f.flamer_gas_template.damage.impact) == "table"
-      then
-        add("flame", f.flamer_gas_template.damage.impact.damage_profile, nil, true)
+      -- One action only works while the special is on, so it always gets the stronger flame and costs more ammo.
+      local special_flame = an:find("_special$") and f.flamer_gas_template_special
+      local flame = special_flame or f.flamer_gas_template
+      if special_flame then
+        x.ammo = isn(a.ammunition_usage_special)
+      end
+      if type(flame) == "table" and type(flame.damage) == "table" and type(flame.damage.impact) == "table" then
+        add("flame", flame.damage.impact.damage_profile, nil, true)
       end
     end
     -- What the gun fires instead while its special is on.
@@ -604,7 +621,7 @@ function weapon0(name, roll, dump)
         local e = pd.impact.explosion_template
         if type(e) == "table" then
           add("blast", e.close_damage_profile)
-          add("blast edge", e.damage_profile)
+          add_edge("blast edge", e)
         end
       end
     end
@@ -615,7 +632,7 @@ function weapon0(name, roll, dump)
     x.burnStacks = isn(a.additional_stacks_on_proc)
     if type(a.explosion_template) == "table" and a.kind ~= "overload_explosion" then
       add("blast", a.explosion_template.close_damage_profile)
-      add("blast edge", a.explosion_template.damage_profile)
+      add_edge("blast edge", a.explosion_template)
     end
     -- Where each input leads, and (in x.on) what's different while the special is on.
     x.c = {}
@@ -651,7 +668,8 @@ function weapon0(name, roll, dump)
     if type(cl) == "table" then
       local s = 0
       for _, v in pairs(cl) do
-        s = s + (isn(v) or 0)
+        v = isn(v) or 0
+        s = s + (am.force_even_numbers and math.round_to_closest_multiple(v, 2) or v)
       end
       cl = s
     end
@@ -662,6 +680,9 @@ function weapon0(name, roll, dump)
     W.clip = isn(cl)
     W.res = isn(rs)
   end
+  -- How long you have to hold the button for a heavy.
+  local heavy = (t.action_inputs or {}).heavy_attack
+  W.hold = heavy and isn(heavy.input_sequence[1].duration)
   local dg = cr.dodge and cr.dodge[t.dodge_template]
   if dg then
     W.dodge = { isn(dg.diminishing_return_start), isn(dg.distance_scale), isn(dg.diminishing_return_limit) }
@@ -847,7 +868,7 @@ function buff(name, ov, lab)
   end
   local ms = isn(get("max_stacks"))
   if type(b.min_max_step_func) == "function" then
-    local ok, _, mx = pcall(b.min_max_step_func, {}, {})
+    local ok, _, mx = pcall(b.min_max_step_func, {}, { template = b, template_override_data = ov })
     if ok and isn(mx) then
       ms = mx
     else
@@ -880,7 +901,7 @@ function buff(name, ov, lab)
           r[#r + 1] = {
             s = s,
             v = v,
-            k = kind == "on" and (((ms or 1) > 1 and not child) and "stack" or ((get("duration") or lab) and "proc"))
+            k = b.bonus_step_func and "stack" or kind == "on" and (((ms or 1) > 1 and not child) and "stack" or ((get("duration") or lab) and "proc"))
               or kind,
             m = ms,
             b = lab or name,
@@ -1054,7 +1075,8 @@ local function describe_talent(e, cls, id)
   end
   e.b = {} -- a stat's name in the talent text isn't a buff
   for b in pairs(bn) do
-    for _, q in ipairs(buff(b)) do
+    -- The game swaps in the first of these numbers for a talent you've picked once.
+    for _, q in ipairs(buff(b, (BT[b].talent_overrides or {})[1])) do
       e.b[#e.b + 1] = q
     end
   end
@@ -1577,6 +1599,7 @@ local function staggering_attacks(names)
           action = action_name,
           profile = profile,
           kind = kind,
+          near = kind == "ranged" or (action.kind == "weapon_shout" and profile.ranges ~= nil),
           power = shot and shot.power_level or action.power_level or 500,
           rolls = roll and (roll[profile.name] or roll) or {},
         }
@@ -1642,7 +1665,7 @@ function stagger_cases(weapons, enemies, count)
       false,
       false,
       case.weakspot,
-      attack.kind == "ranged" and 0 or nil,
+      attack.near and 0 or nil,
       nil,
       case.count,
       attack.kind,

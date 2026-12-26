@@ -40,7 +40,7 @@ function meleeCombos(weapon) {
     ["light_attack", "Light combo"],
     ["heavy_attack", "Heavy combo"],
   ]) {
-    const plain = comboSteps(weapon.acts, input, false);
+    const plain = comboSteps(weapon, input, false);
     if (!plain.loop.length) continue;
 
     const withProfile = (kind, steps) =>
@@ -61,7 +61,7 @@ function meleeCombos(weapon) {
     const hasOwnInputs = !!weapon.acts.action_wield?.c.start_attack_special;
     const { leadIn, swings } = weapon.oneSwing
       ? repoweredSwings(weapon, input.replace("_attack", ""))
-      : bothParts("powered", comboSteps(weapon.acts, input, true, hasOwnInputs ? "_special" : ""));
+      : bothParts("powered", comboSteps(weapon, input, true, hasOwnInputs ? "_special" : ""));
     const normal = combos.at(-1);
     const isDifferent =
       swings.some((swing, index) => swing.profile !== normal.swings[index]?.profile) ||
@@ -144,9 +144,18 @@ function countRecoveryAfter(swings) {
 // Where an input leads. Some weapons chain differently while their special is on.
 const followUp = (action, input, isSpecialOn) => (isSpecialOn && action?.on?.[input]) || action?.c[input];
 
+// The game moves in steps, 52 a second, and an attack waits for the next step before it can start.
+const STEPS_PER_SECOND = 52;
+const inGameSteps = seconds => Math.ceil(seconds * STEPS_PER_SECOND - 1e-6) / STEPS_PER_SECOND;
+
+// Time from pressing the button to the swing. A tap takes at least one step. A heavy has to be held first, for longer on slower weapons.
+const QUICKEST_LIGHT = 1 / STEPS_PER_SECOND;
+const releaseTime = (weapon, held, isHeavy) => Math.max(inGameSteps(held), isHeavy ? inGameSteps(weapon.hold) : QUICKEST_LIGHT);
+
 // Follows windup -> attack -> next windup until it loops. Returns the part that repeats, and the swings before it.
 // One sword has separate inputs for its special swings, which all end in "_special".
-function comboSteps(actions, plainInput, isSpecialOn, ending = "") {
+function comboSteps(weapon, plainInput, isSpecialOn, ending = "") {
+  const actions = weapon.acts;
   const input = plainInput + ending;
   const steps = [];
   const windups = [];
@@ -154,16 +163,17 @@ function comboSteps(actions, plainInput, isSpecialOn, ending = "") {
 
   while (windup && !windups.includes(windup) && actions[windup]) {
     windups.push(windup);
-    const [attackName, releaseTime] = actions[windup].c[input] || [];
+    const [attackName, heldFor] = actions[windup].c[input] || [];
     const attack = actions[attackName];
     const next = followUp(attack, "start_attack" + ending, isSpecialOn);
     if (!next || !attack.p.length) break;
 
     const [nextWindup, chainTime] = next;
+    const released = releaseTime(weapon, heldFor / actions[windup].ts, plainInput === "heavy_attack");
     steps.push({
       action: attackName,
-      windup: releaseTime / actions[windup].ts,
-      time: releaseTime / actions[windup].ts + chainTime / attack.ts,
+      windup: released,
+      time: released + inGameSteps(chainTime / attack.ts),
       profiles: attack.p,
       critChance: attack.cc || 0,
     });
@@ -386,7 +396,8 @@ function reloadTime(weapon, stats) {
     const alreadyLoaded = start.rf?.[0] || 0;
     return timeOf(start) + (clipSize(weapon, stats) - alreadyLoaded) * timeOf(acts.action_reload_loop);
   }
-  const reload = Object.values(acts).find(action => action.k === "reload_state");
+  // Some guns also have a slower reload for while they're braced. You can let go of the brace first.
+  const reload = acts.action_reload || Object.values(acts).find(action => action.k === "reload_state");
   if (!reload || !weapon.clip) return null;
   const readyAgain = Math.min(...["shoot", "shoot_pressed", "zoom"].map(input => reload.c[input]?.[1] || reload.tt));
   return Math.max(readyAgain, weapon.rl || 0) / reload.ts / speed;

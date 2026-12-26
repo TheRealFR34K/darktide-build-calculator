@@ -25,6 +25,7 @@ const TALENT_FIXES = {
     adds("ranged_weakspot_damage", 0.25, "cond", 1),
     adds("ranged_impact_modifier", 0.5, "cond", 1),
   ],
+  veteran_combat_ability_revive_nearby_allies: [], // the cost and radius changes are only named in its files, never used
   veteran_snipers_focus: [
     adds("ranged_finesse_modifier_bonus", 0.075, "stack", 10),
     adds("reload_speed", 0.01, "stack", 10),
@@ -33,6 +34,9 @@ const TALENT_FIXES = {
   veteran_improved_tag_more_damage: [multiplies("damage_taken_multiplier", 1.05, "stack", 2)],
 
   // Zealot
+  zealot_more_damage_when_low_on_stamina: [
+    adds("melee_damage", 0.2, "scale", undefined, { b: "zealot_more_power_when_low_on_stamina" }),
+  ],
   zealot_hits_grant_stacking_damage: [adds("melee_damage", 0.04, "stack", 5, { d: 5 })],
   zealot_stacking_melee_damage_after_dodge: [adds("melee_damage", 0.05, "stack", 3, { d: 8 })],
   zealot_bled_enemies_take_more_damage: [multiplies("damage_taken_multiplier", 1.15, "proc", 1, { d: 5 })],
@@ -43,6 +47,14 @@ const TALENT_FIXES = {
   zealot_fanatic_rage: [flatBonus("critical_strike_chance", 0.15, "proc", 1, { d: 8 })],
 
   // Psyker
+  psyker_throwing_knives_cast_speed: [
+    adds("grenade_ability_resource_regen_modifier", 0.3, "on", undefined, { b: "psyker_reduced_throwing_knife_cooldown" }),
+  ],
+  psyker_kills_stack_other_weapon_damage: [
+    adds("damage", 0.05, "stack", 5, { d: 10, b: "psyker_cycle_stacking_non_warp_damage" }),
+    adds("warp_damage", -0.05, "stack", 5, { d: 10, b: "psyker_cycle_stacking_non_warp_damage" }),
+    adds("warp_damage", 0.05, "stack", 5, { d: 10, b: "psyker_cycle_stacking_warp_damage" }),
+  ],
   psyker_discharge_damage_debuff: [multiplies("damage_taken_multiplier", 1.1, "proc", 1, { d: 8 })],
   psyker_new_mark_passive: [adds("movement_speed", 0.2, "proc", 1, { d: 2.5 }), ...precisionBonus(15)],
   psyker_mark_increased_max_stacks: precisionBonus(10),
@@ -50,6 +62,11 @@ const TALENT_FIXES = {
 
   // Ogryn
   ogryn_staggering_increases_damage: [adds("melee_damage_taken_modifier", 0.15, "proc", 1, { d: 5, tb: true })],
+  ogryn_fully_charged_attacks_gain_damage_and_stagger: [
+    adds("melee_damage", 0.3, "cond"),
+    adds("melee_impact_modifier", 0.3, "cond"),
+  ],
+  ogryn_blo_wield_speed: [adds("ranged_attack_speed", 0.15, "scale", 1, { b: "ogryn_blo_fire_rate" })],
   ogryn_leadbelcher_no_ammo_chance: [adds("ranged_damage", 0.02, "stack", 10, { d: 10 })],
   ogryn_blo_ally_ranged_buffs: [adds("ranged_damage", 0.15, "proc", 1, { d: 8 })],
   ogryn_damage_taken_by_all_increases_strength_tdr: [
@@ -173,7 +190,9 @@ const TALENT_FIXES = {
   ],
   cryptic_stamina_increases_damage: [adds("damage", 0.15, "proc", 1, { d: 4 })],
   cryptic_elite_kills_damage: [adds("damage", 0.05, "stack", 4, { d: 15 })],
-  cryptic_redline_strength: [adds("power_level_modifier", 0.05, "stack", 4, { d: 10 })],
+  cryptic_redline_strength: [adds("power_level_modifier", 0.05, "stack", 5, { d: 10 })],
+  cryptic_redline: [flatBonus("ability_extra_charges", 1, "on")],
+  cryptic_redline_rending: [adds("rending_multiplier", 0.15, "cond", undefined, { b: "cryptic_redline" })],
   cryptic_hybrid_damage: [
     adds("ranged_damage", 0.03, "stack", 5, { d: 8, b: "melee_kills" }),
     adds("melee_damage", 0.03, "stack", 5, { d: 8, b: "ranged_kills" }),
@@ -199,6 +218,12 @@ const TALENT_FIXES = {
   dauntless_passive_aoe_push_and_attack_speed_on_resource_consumption: [
     adds("attack_speed", 0.1, "proc", 1, { d: 6 }),
     adds("movement_speed", 0.05, "proc", 1, { d: 6 }),
+  ],
+  dauntless_passive_toughness_boost: [
+    multiplies("toughness_damage_taken_multiplier", 0.85, "scale", undefined, {
+      d: 5,
+      b: "dauntless_passive_toughness_and_tdr",
+    }),
   ],
   dauntless_passive_damage_on_melee_multi_hit: [adds("damage", 0.15, "proc", 1, { d: 4 })],
   dauntless_passive_heavy_attacks_increases_heavy_attacks_damage: [

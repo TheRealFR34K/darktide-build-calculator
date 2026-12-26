@@ -152,12 +152,12 @@ function refs(names)
                 pl or 500,
                 cr,
                 wk,
-                rng and (far and 1 or 0) or nil,
+                (rng and (far and 1 or 0)) or (a.kind == "weapon_shout" and p.ranges and 0) or nil,
                 at,
                 sb,
                 TA[arm],
                 ti,
-                part_charged[an]
+                part_charged[an] or 1
               ),
               1,
               NARG

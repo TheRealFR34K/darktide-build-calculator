@@ -4,7 +4,7 @@ const COMBO_INPUTS = { light: "Light", heavy: "Heavy", push: "Push", follow: "Pu
 
 const POWER_UP_KINDS = new Set(["toggle_special", "toggle_special_with_block", "activate_special"]);
 
-const inputTime = (action, input) => (action.c[input] ? action.c[input][1] / action.ts : 0);
+const inputTime = (action, input) => (action.c[input] ? inGameSteps(action.c[input][1] / action.ts) : 0);
 
 // What the game calls each input when it's cutting the last attack short.
 const RECOVER_INTO = {
@@ -15,7 +15,7 @@ const RECOVER_INTO = {
   special: "special_action",
 };
 const timeUntilNext = (action, input) =>
-  action.c[input] ? inputTime(action, input) : (realDuration(action.tt) ? action.tt : 0) / action.ts;
+  action.c[input] ? inputTime(action, input) : inGameSteps((realDuration(action.tt) ? action.tt : 0) / action.ts);
 
 const startingWindup = (actions, isSpecialOn = false) =>
   followUp(actions.action_wield, "start_attack", isSpecialOn)?.[0] || firstWindup(actions, "light_attack");
@@ -67,7 +67,7 @@ function comboStep(weapon, state, input) {
   let windupTime = 0;
   if (input === "light" || input === "heavy") {
     const windup = acts[state.windup];
-    windupTime = inputTime(windup, `${input}_attack`) || inputTime(windup, `${input}_attack_special`);
+    windupTime = releaseTime(weapon, inputTime(windup, `${input}_attack`) || inputTime(windup, `${input}_attack_special`), input === "heavy");
     before += windupTime;
   } else if (input === "push") {
     before += inputTime(acts.action_block, "push");

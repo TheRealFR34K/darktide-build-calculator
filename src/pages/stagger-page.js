@@ -72,9 +72,9 @@ function secondsApart(weapon, attack, stats) {
 
   // For melee: the quickest way into the attack, plus recovering from it.
   const waysIn = Object.values(weapon.acts).flatMap(action =>
-    Object.values(action.c)
-      .filter(([next]) => next === swing.action)
-      .map(([, time]) => time / action.ts),
+    Object.entries(action.c)
+      .filter(([, [next]]) => next === swing.action)
+      .map(([input, [, time]]) => releaseTime(weapon, time / action.ts, input.startsWith("heavy_attack"))),
   );
   const recovery = timeUntilNext(weapon.acts[swing.action], "start_attack");
   return waysIn.length && recovery ? (Math.min(...waysIn) + recovery) / speed : null;

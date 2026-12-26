@@ -582,6 +582,26 @@
     "content/items/traits/bespoke_thumper_p1/toughness_on_continuous_fire",
     "content/items/traits/bespoke_thumper_p1/weapon_special_power_bonus_after_one_shots"
   ],
+  "ogryn_thumper_p2": [
+    "content/items/traits/bespoke_thumper_p2/armor_rend_on_projectile_hit",
+    "content/items/traits/bespoke_thumper_p2/close_explosion_applies_bleed",
+    "content/items/traits/bespoke_thumper_p2/explosion_radius_bonus_on_continuous_fire",
+    "content/items/traits/bespoke_thumper_p2/grenades_stick_to_monsters",
+    "content/items/traits/bespoke_thumper_p2/pass_past_armor_on_weapon_special",
+    "content/items/traits/bespoke_thumper_p2/power_bonus_on_continuous_fire",
+    "content/items/traits/bespoke_thumper_p2/toughness_on_elite_kills",
+    "content/items/traits/bespoke_thumper_p2/weakspot_projectile_hit_increases_reload_speed"
+  ],
+  "ogryn_thumper_p3": [
+    "content/items/traits/bespoke_thumper_p3/allow_hipfire_while_sprinting",
+    "content/items/traits/bespoke_thumper_p3/crit_chance_based_on_aim_time",
+    "content/items/traits/bespoke_thumper_p3/pass_past_armor_on_weapon_special",
+    "content/items/traits/bespoke_thumper_p3/power_bonus_on_continuous_fire",
+    "content/items/traits/bespoke_thumper_p3/shot_power_bonus_after_weapon_special_cleave",
+    "content/items/traits/bespoke_thumper_p3/suppression_on_close_kill",
+    "content/items/traits/bespoke_thumper_p3/toughness_on_continuous_fire",
+    "content/items/traits/bespoke_thumper_p3/weapon_special_power_bonus_after_one_shots"
+  ],
   "phosphor_pistol_p1": [
     "content/items/traits/bespoke_phosphor_pistol_p1/burninating_on_crit",
     "content/items/traits/bespoke_phosphor_pistol_p1/chance_to_explode_elites_on_kill",
