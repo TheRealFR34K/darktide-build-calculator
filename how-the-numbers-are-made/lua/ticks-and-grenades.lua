@@ -97,6 +97,54 @@ function fire_pool()
   }
 end
 
+-- The Purgator Servo-Skull's flamer, up close. Hits speed: a few quick ones, then the last time in the list on repeat.
+function skull_flame()
+  local action = require("scripts/settings/breed/breed_actions/companion/companion_servo_skull_actions").shoot_flames
+  local gas = action.flamer_gas_template
+  local r = prof(gas.damage.impact.damage_profile, {}, 500, true)
+  r.l = "flame"
+  r.pw = 500
+  return {
+    p = r,
+    dur = action.duration,
+    range = action.max_range,
+    times = gas.damage_times,
+    burn = gas.dot_buff_name,
+    max = gas.burn_max_stacks,
+    add = gas.stacks,
+    rate = gas.dot_stack_application_rate,
+  }
+end
+
+-- How many seconds each blitz stays around once it's out.
+function blitz_lasts()
+  local projectiles = require("scripts/settings/projectile/player_projectile_templates")
+  local liquids = require("scripts/settings/liquid_area/liquid_area_templates")
+  local cryptic = require("scripts/settings/talent/talent_settings_cryptic")
+  local sister = require("scripts/settings/talent/talent_settings_dauntless")
+  local function find(t, key)
+    for k, v in pairs(t) do
+      if k == key and type(v) == "table" then
+        return v
+      end
+      local found = type(v) == "table" and find(v, key)
+      if found then
+        return found
+      end
+    end
+  end
+  return {
+    veteran_smoke_grenade = projectiles.smoke_grenade.damage.fuse.spawn_unit.unit_template_parameters.duration,
+    zealot_flame_grenade = liquids.fire_grenade.life_time,
+    broker_blitz_tox_grenade = liquids.broker_tox_grenade.life_time,
+    adamant_shock_mine = projectiles.shock_mine.damage.fuse.fuse_time,
+    cryptic_flamethrower = skull_flame().dur,
+    cryptic_grenade_ability_force_field = find(cryptic, "force_field").duration,
+    cryptic_force_field_duration_increase = find(cryptic, "force_field").increased_duration,
+    dauntless_ability_holy_grenade = find(sister, "holy_grenade").duration,
+  }
+end
+
 function bosses()
   local found = {}
   for id, breed in pairs(BR) do

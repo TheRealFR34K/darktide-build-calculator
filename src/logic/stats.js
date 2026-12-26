@@ -7,6 +7,10 @@ const AURA_BUFFS = {
   cryptic_ammo_aura: [{ s: "ammo_reserve_capacity", v: 0.15, k: "on", ty: "additive_multiplier" }],
 };
 function talentBuffs(talent) {
+  // The Purgator Servo-Skull's 2 extra charges need the Medicae one too, and are always there once you have both.
+  if (talent.t === "cryptic_flamethrower") {
+    return hasTalent("cryptic_servo_skull_inject_ally") ? asList(talent.b).map(buff => ({ ...buff, k: "on" })) : [];
+  }
   const buffs = [...asList(talent.b), ...(AURA_BUFFS[talent.t] || [])];
   // Maxed Out Chems raises every Dependency stack from 3 to 4.
   const moreStacks = /^broker_keystone_chemical/.test(talent.t) && hasTalent("broker_keystone_chemical_dependency_sub_3");

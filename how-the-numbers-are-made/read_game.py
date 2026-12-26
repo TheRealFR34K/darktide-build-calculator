@@ -314,6 +314,7 @@ def read_grenades(game):
             parts += [{**part, "l": "each bomblet, " + part["l"]} for part in bomblets if "blast" in part["l"]]
         grenades[talent] = {"p": parts, "boss": found.get("boss")}
     grenades["zealot_flame_grenade"]["pool"] = game.ask("fire_pool")
+    grenades["cryptic_flamethrower"] = {"p": [], "boss": None, "flame": game.ask("skull_flame")}
     return grenades
 
 
@@ -429,6 +430,7 @@ def main(data, source):
         "debuffs": read_team_debuffs(game, classes),
         "ticks": game.ask("ticks"),
         "grenades": read_grenades(game),
+        "lasts": game.ask("blitz_lasts"),
         "bosses": game.ask("bosses"),
         "maelstrom": game.ask("maelstrom"),
         "rotten": game.ask("rotten_armour"),

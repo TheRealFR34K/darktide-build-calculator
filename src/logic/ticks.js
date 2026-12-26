@@ -48,6 +48,24 @@ function grenadeDamage(grenade, part, enemy, armour, stats, hit = {}) {
   return hitDamage(part, 1, armour, stats, { ...hit, ranged: !isBlastPart, explosion: isBlastPart, powerShare });
 }
 
+// The Purgator Servo-Skull. It attacks by itself, so your own bonuses don't count, only what's on the enemy.
+function skullFlameDamage(flame, armour, stats, hit = {}) {
+  const skullStats = { onEnemy: stats.onEnemy };
+  const burn = GAME.ticks.find(tick => tick.id === flame.burn);
+  const flameHit = hitDamage(flame.p, 1, armour, skullStats, { ...hit, ranged: true, far: false, crit: false, weakspot: false });
+  const burnTick = stacks => tickDamage(burn, stacks, armour, skullStats, hit);
+
+  let total = 0;
+  let next = 0;
+  for (let time = flame.times[0]; time <= flame.dur; time += flame.times[Math.min(++next, flame.times.length - 1)]) {
+    total += flameHit;
+  }
+  for (let time = flame.rate + burn.every; time <= flame.dur; time += burn.every) {
+    total += burnTick(Math.min(flame.max, flame.add * Math.floor(time / flame.rate)));
+  }
+  return { hit: flameHit, perSecond: flameHit / flame.times.at(-1), burnPerSecond: burnTick(flame.max) / burn.every, total };
+}
+
 // One average tick of the fire an Immolation Grenade leaves.
 function firePoolDamage(pool, armour, stats, hit = {}) {
   const power = forChallenge(pool.pl, currentDifficulty().ch);

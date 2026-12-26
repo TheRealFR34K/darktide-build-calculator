@@ -256,9 +256,10 @@ function waysToBlockAnything() {
 /* ---- Getting toughness back ---- */
 
 // Finds "X% toughness" in descriptions, since the game doesn't list these as stats.
+// Skips "above 75% Toughness", "up to 100% Toughness" and "+15% Toughness Replenishment": none of those give any back.
 function toughnessSources() {
   const pattern =
-    /([\d.]+)%\s*(?:of\s+)?(?:your\s+)?(?:max(?:imum)?\s+)?(?:missing\s+)?toughness(?!\s*(?:damage|regen))/gi;
+    /(?<!(?:above|below|up to)\s+[\d.]*)(?<![\d.])([\d.]+)%\s*(?:of\s+)?(?:your\s+)?(?:max(?:imum)?\s+)?(?:missing\s+)?toughness(?!\s*(?:damage|regen|replenishment|replenished(?!\s+on)))/gi;
   const found = [
     { key: "base", name: "Melee kill (every class)", share: currentClass().base.mk || 0, text: "Built into the game" },
   ];

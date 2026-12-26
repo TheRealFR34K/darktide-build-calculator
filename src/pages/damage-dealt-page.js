@@ -385,6 +385,7 @@ function grenadeCard({ enemy, health }) {
   const always = statsAgainstEnemy(null, false);
   const switched = statsAgainstEnemy(null, true);
   const hit = hitOnEnemy(enemy);
+  if (grenade.flame) return skullFlameCard(grenade, { armour, health, always, switched, hit });
 
   const rows = grenade.p.map(part => {
     const damageOf = stats => grenadeDamage(grenade, part, enemy, armour, stats, hit);
@@ -412,6 +413,28 @@ function grenadeCard({ enemy, health }) {
     table(["", "Without buffs", "With your buffs", "Number to kill"], rows) +
       note(`Body hits only.${grenade.boss ? ` Its blast is ${percent(1 - grenade.boss)} weaker on bosses, which is counted.` : ""}
         Fire and toxin it leaves on the enemy are in the table below.`),
+    "wide",
+  );
+}
+
+function skullFlameCard({ name, flame }, { armour, health, always, switched, hit }) {
+  const before = skullFlameDamage(flame, armour, always, hit);
+  const after = skullFlameDamage(flame, armour, switched, hit);
+  const row = (label, key, kills = "–") => [label, whole(before[key]), `<b>${whole(after[key])}</b>`, kills];
+  return card(
+    escapeHtml(name),
+    table(
+      ["", "Without buffs", "With your buffs", "Uses to kill"],
+      [
+        row("Flame, each hit", "hit"),
+        row("Flame, per second", "perSecond"),
+        row(`Its burn at ${flame.max} stacks, per second`, "burnPerSecond"),
+        row(`In the fire for all ${seconds(flame.dur)}`, "total", after.total ? whole(Math.ceil(health / after.total)) : "never"),
+      ],
+    ) +
+      note(`<b>Lasts ${seconds(flame.dur)} from when you send it</b>, so flying there uses some up. Reaches ${flame.range} m.
+        This is Focused Fire within 5 m. Dispersed Fire spins, so each enemy gets less. The skull is the one attacking, so your
+        own damage bonuses don't count, only what makes the enemy take more. Not measured in game.`),
     "wide",
   );
 }

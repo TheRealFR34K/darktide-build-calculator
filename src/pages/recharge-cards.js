@@ -2,12 +2,24 @@
 
 const talentNote = talent => note(`<b>${gameText(talent.n)}</b>: ${gameText(talent.ds)}`);
 
+const lastsNote = ability => {
+  const time = blitzLasts(ability.t);
+  return time ? `<br><small>Lasts ${seconds(time)}</small>` : "";
+};
+
 function rechargeCard() {
   const rows = [];
   let hasPause = false;
 
   for (const slot of ["c", "g"]) {
-    for (const ability of chosenAbilities(slot)) {
+    const chosen = chosenAbilities(slot);
+    if (chosen.length > 1 && chosen.every(ability => SHARED_SKULLS.includes(ability.t))) {
+      const charges = rechargeRow(chosen[0], abilityRecharge(chosen[0], false), abilityRecharge(chosen[0], true))[1];
+      const names = chosen.map(ability => `<b>${escapeHtml(ability.n)}</b>${lastsNote(ability)}`).join("<br>and ");
+      rows.push([`${names}<br><small>They share these charges</small>`, charges, "no timer", "-"]);
+      continue;
+    }
+    for (const ability of chosen) {
       const always = abilityRecharge(ability, false);
       if (ability.pool || (slot === "g" && !always.charges && !ability.cost)) continue;
       rows.push(rechargeRow(ability, always, abilityRecharge(ability, true)));
@@ -33,7 +45,7 @@ function rechargeCard() {
 
 function rechargeRow(ability, always, switched) {
   const talent = takenTalents().find(node => node.t === ability.t);
-  const name = `<b>${escapeHtml(gameText(talent?.n || ability.n))}</b>`;
+  const name = `<b>${escapeHtml(gameText(talent?.n || ability.n))}</b>${lastsNote(ability)}`;
   const charges = withSwitches(whole(always.charges), whole(switched.charges));
   if (always.time == null) return [name, charges, "no timer", "-"];
 
@@ -85,7 +97,7 @@ function faithCard() {
     ["<b>Passive Faith regen</b>", both(faith => perSecond(faith.regen))],
     ["Empty to full", both(faith => seconds(faith.max / faith.regen))],
     ...chosenAbilities("c").map(ability => [
-      `${escapeHtml(ability.n)}: costs ${both(faith => oneDecimal(ability.use * faith.cost))}`,
+      `${escapeHtml(ability.n)}: costs ${both(faith => oneDecimal(ability.use * faith.cost))}${lastsNote(ability)}`,
       both(faith => seconds((ability.use * faith.cost) / faith.regen)) + " to earn back",
     ]),
   ];

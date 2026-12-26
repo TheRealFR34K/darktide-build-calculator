@@ -2,6 +2,18 @@
 
 const TIMERS = GAME.timers;
 
+const SHARED_SKULLS = ["cryptic_flamethrower", "cryptic_servo_skull_inject_ally"];
+
+// How many seconds a grenade or skull stays around once it's out, if it does.
+function blitzLasts(id) {
+  if (id === "cryptic_grenade_ability_force_field" && hasTalent("cryptic_force_field_duration_increase")) {
+    return GAME.lasts.cryptic_force_field_duration_increase;
+  }
+  // Grenade Tinkerer: smoke lasts twice as long.
+  const longer = id === "veteran_smoke_grenade" && hasTalent("veteran_improved_grenades") ? 2 : 1;
+  return GAME.lasts[id] * longer || null;
+}
+
 // The abilities (slot "c") or blitzes (slot "g") this build ends up with.
 function chosenAbilities(slot) {
   const nodeTypes = Object.fromEntries(takenTalents().map(node => [node.t, node.ty]));
@@ -10,6 +22,10 @@ function chosenAbilities(slot) {
 
   // Sisters can carry more than one.
   if (build.cls === "dauntless") return taken;
+
+  // Both extra Servo-Skulls work side by side and share their charges.
+  const skulls = taken.filter(ability => SHARED_SKULLS.includes(ability.t));
+  if (skulls.length > 1) return skulls;
 
   const upgraded = taken.filter(ability => /modifier/.test(nodeTypes[ability.t]));
   const chosen = upgraded.at(-1) || taken.at(-1) || options.find(ability => ability.base);

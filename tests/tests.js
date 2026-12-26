@@ -28,6 +28,8 @@ function runTests(damageCases, { skipKnownNumbers = false } = {}) {
   if (!skipKnownNumbers) testTalentLimits(check);
   testLeadIns(check);
   testAuras(check);
+  testToughnessSources(check);
+  if (!skipKnownNumbers) testServoSkulls(check, isClose);
   testAlternateModes(check, isClose);
   if (!skipKnownNumbers) testSpecialEffects(check);
   if (!skipKnownNumbers) testComboTiming(check, isClose);
@@ -1048,4 +1050,63 @@ function testNoDoubles(check) {
     const twice = brittleness && buffs.some(buff => landsOnEnemy(buff) && /rending/.test(buff.s));
     if (twice) check(`${blessing.n}'s brittleness is counted once`, false);
   }
+}
+
+// Bonuses to replenishment and "above 75% Toughness" conditions give nothing back by themselves.
+function testToughnessSources(check) {
+  const sharesOf = (classId, name) => {
+    build = emptyBuild(classId);
+    build.tal = currentClass().nodes.filter(node => node.n === name).map(node => node.id);
+    return toughnessSources().filter(source => source.name === name).map(source => source.share);
+  };
+  const expected = [
+    ["veteran", "Iron Will", []],
+    ["veteran", "Out for Blood", [0.05]],
+    ["veteran", "Confirmed Kill", [0.1, 0.2]],
+    ["psyker", "Empyric Resolve", []],
+    ["adamant", "Commendation from Condemnation", [0.2]],
+    ["dauntless", "Shared Boon", []],
+    ["dauntless", "Catechism of Repulsion", [0.05]],
+  ];
+  for (const [classId, name, shares] of expected) {
+    const found = sharesOf(classId, name);
+    check(found.join() === shares.join(), `Toughness: ${name} gives ${found.join(" and ") || "nothing"}, not ${shares.join(" and ") || "nothing"}`);
+  }
+}
+
+// The Purgator and Medicae Servo-Skulls share one pool of charges, and both have to show up.
+function testServoSkulls(check, isClose) {
+  const flame = "cryptic_flamethrower";
+  const medicae = "cryptic_servo_skull_inject_ally";
+  const chargesWith = (...talents) => {
+    build = emptyBuild("cryptic");
+    build.tal = talents.map(talentId);
+    return chosenAbilities("g").map(ability => [ability.t, abilityRecharge(ability, false).charges]);
+  };
+  const same = (found, wanted, name) =>
+    check(JSON.stringify(found) === JSON.stringify(wanted), `Servo-Skulls: ${name} gave ${JSON.stringify(found)}`);
+  same(chargesWith(flame), [[flame, 3]], "Purgator alone");
+  same(chargesWith(medicae), [[medicae, 3]], "Medicae alone");
+  const both = chargesWith(flame, medicae);
+  check(both.length === 2 && both.every(([, charges]) => charges === 5), `Servo-Skulls: both gave ${JSON.stringify(both)}`);
+
+  const lasting = (classId, id, ...talents) => {
+    build = emptyBuild(classId);
+    build.tal = [id, ...talents].map(talentId);
+    return blitzLasts(id);
+  };
+  const smoke = "veteran_smoke_grenade";
+  const shield = "cryptic_grenade_ability_force_field";
+  same(lasting("veteran", smoke), 15, "smoke");
+  same(lasting("veteran", smoke, "veteran_improved_grenades"), 30, "longer smoke");
+  same(lasting("cryptic", shield), 8, "shield");
+  same(lasting("cryptic", shield, "cryptic_force_field_duration_increase"), 12, "longer shield");
+  same(lasting("dauntless", "dauntless_ability_holy_grenade"), 15, "Sanctification Grenade");
+  same(lasting("veteran", "veteran_krak_grenade"), null, "Krak Grenade");
+
+  const { flame: fire } = GAME.grenades[flame];
+  const damage = skullFlameDamage(fire, 0, {});
+  check(fire.dur === 15, `Servo-Skulls: the flame lasts ${fire.dur}`);
+  check(isClose(damage.hit, 40), `Servo-Skulls: a flame hit on no armour did ${damage.hit}, not 40`);
+  check(isClose(damage.perSecond, 40 / 0.45), `Servo-Skulls: the flame did ${damage.perSecond} per second`);
 }
