@@ -19,18 +19,21 @@ function staggerPage() {
 
   return `
     <div class="bar">
-      <label>Enemy ${dropdown("v.enemy", optionList(targetEnemies, view.enemy))}</label>
+      <label>Enemy ${enemyPicker("v.enemy", targetEnemies.map(([id, name]) => [id, name, [id]]), view.enemy, "stagger")}</label>
       <label>Aim ${dropdown("v.aim", optionList(aims, view.aim))}</label>
       ${enemy.balance.midAttack ? viewSwitch("midAttack", "In the middle of its toughest attack") : ""}
       ${canBurn ? burnBox : ""}
-      ${onHavoc() ? "" : viewSwitch("blessed", "Blessed by Nurgle (glowing)")}
+      ${onHavoc() ? "" : deadSwitch("Blessed by Nurgle (glowing)", "nurgleBlessing")}
       ${onMaelstrom() ? viewSwitch("tougherStagger", "Mission with hard to stagger enemies") : ""}
     </div>
+    ${enemyBugNotes([enemy.id], "stagger")}
+    ${currentDifficulty().r >= 16 ? missionBugNote("havocStagger") : ""}
     ${staggerHeadline(enemy)}
     ${melee ? comboCard(melee, enemy) : ""}
     ${canStagger(enemy) ? weapons.map(weapon => staggerCard(weapon, enemy)).join("") : ""}
     ${note(`Counts your talents, blessings and the buffs you switched on. Times are the average, the game varies them a little.
-      A shield in the way changes all of this, so hit past it. Captains can't be staggered until their shield is down.`)}`;
+      A shield in the way changes all of this, so hit past it. Captains can't be staggered until their shield is down.`)}
+    ${missionBugNote("staggerBuildUp")}`;
 }
 
 function staggerHeadline(enemy) {
@@ -45,9 +48,7 @@ function staggerHeadline(enemy) {
 }
 
 function staggerStats(weapon) {
-  const stats = statsAgainstEnemy(weapon.slot, true);
-  if (isBlessed()) stats.onEnemy.impact_modifier = 1 + GAME.maelstrom.blessed.impact_modifier;
-  return stats;
+  return statsAgainstEnemy(weapon.slot, true);
 }
 
 const staggerSituation = enemy => ({

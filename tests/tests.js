@@ -21,8 +21,11 @@ function runTests(damageCases, { skipKnownNumbers = false } = {}) {
   testBuildScores(check);
   testBugTags(check);
   testWeaponBugs(check);
+  testEnemyBugs(check);
   testHitPlacement(check);
   testAttackTypes(check);
+  testCleaveStrength(check);
+  testEnemyDebuffBlessings(check);
   testQuelling(check);
   testAgainstCogmaxxing(check);
   testTreeLayout(check);
@@ -1231,6 +1234,12 @@ function testBugTags(check) {
   const ids = [...BUGGED_TALENTS, ...TEXT_IS_OFF];
   check(new Set(ids).size === ids.length, "Bug tags: a talent is listed twice");
   for (const id of ids) {
+    const stimmCls = Object.keys(GAME.classes).find(key => (GAME.classes[key].stim?.nodes || []).some(node => node.t === id));
+    if (stimmCls) {
+      build = emptyBuild(stimmCls);
+      check(talentPage(true).includes(" flagged "), `Bug tags: ${id} isn't marked in the stimm lab`);
+      continue;
+    }
     const cls = Object.keys(GAME.classes).find(key => currentTalents(key).some(node => node.t === id));
     check(cls && KEET_SECTIONS[cls], `Bug tags: no talent called ${id}`);
     if (!cls) continue;
@@ -1263,6 +1272,83 @@ function testBugTags(check) {
   function currentTalents(key) {
     return [...GAME.classes[key].nodes, ...GAME.classes[key].built];
   }
+}
+
+// Enemy and game-wide marks: real ids, a card each, shown on the right pages, and no numbers change.
+function testEnemyBugs(check) {
+  const before = structuredClone(build);
+  const viewBefore = structuredClone(view);
+  const cardIds = [...BUGGED_ENEMIES, ...TALENT_NOTES, ...Object.values(MISSION_BUGS)].map(entry => entry.card);
+  for (const entry of [...BUGGED_ENEMIES, ...TALENT_NOTES, ...Object.values(MISSION_BUGS)]) {
+    check(["bug", "text"].includes(entry.kind) && entry.what && entry.card, `Enemy bugs: ${entry.card} is missing its kind, text or card`);
+    check(!/\b(correct|wrong)\b/i.test(entry.what), `Enemy bugs: ${entry.card} says correct or wrong`);
+  }
+  check(cardIds.every(id => /^[a-z0-9-]+$/.test(id)), "Enemy bugs: a card anchor has odd characters");
+  for (const entry of BUGGED_ENEMIES) {
+    for (const id of entry.ids) check(enemiesById[id], `Enemy bugs: no enemy called ${id}`);
+    check(entry.pages.length && entry.pages.every(page => ["dealt", "taken", "stagger"].includes(page)), `Enemy bugs: ${entry.card} has an unknown page`);
+  }
+  const allTalents = Object.values(GAME.classes).flatMap(cls => [...cls.nodes, ...cls.built]);
+  for (const entry of TALENT_NOTES) {
+    for (const id of entry.ids) check(allTalents.some(node => node.t === id), `Talent notes: no talent called ${id}`);
+  }
+  check(knownEnemyBug("cultist_captain", "dealt") === "bug" && knownEnemyBug("renegade_captain", "dealt") === null, "Enemy bugs: only the Admonition Champion is marked, not the Scab Captain");
+  check(knownEnemyBug("chaos_ogryn_houndmaster", "taken") === "bug", "Enemy bugs: the Pack Master's charge isn't marked on Enemy damage on me");
+  check(knownEnemyBug("renegade_executor", "dealt") === null, "Enemy bugs: the Mauler's blows only matter on Enemy damage on me");
+
+  build = emptyBuild("veteran");
+  build.m.id = "combatsword_p4_m1";
+  build.r.id = "lasgun_p2_m1";
+  applyDumpStats();
+  view.enemy = "cultist_captain";
+  view.attacker = "Pack Master";
+  const dealt = damageDealtPage();
+  check(/class="flagged bug"[^>]*>Admonition Champion/.test(dealt), "Enemy bugs: Damage I deal doesn't mark the Admonition Champion");
+  check(dealt.includes("bugs.html#admonition-champion-not-counted-as-a-captain"), "Enemy bugs: Damage I deal doesn't link the captain card");
+  check(/class="flagged bug"[^>]*>Scab Flamer/.test(dealt), "Enemy bugs: Damage I deal doesn't mark the Scab Flamer");
+  const stagger = staggerPage();
+  check(/class="flagged bug"[^>]*>Admonition Champion/.test(stagger), "Enemy bugs: Enemy stagger doesn't mark the Admonition Champion");
+  check(!/class="flagged[^"]*"[^>]*>Scab Flamer/.test(stagger), "Enemy bugs: Enemy stagger marks the Scab Flamer, whose bug is about kills");
+  check(stagger.includes("bugs.html#stagger-build-up"), "Enemy bugs: Enemy stagger doesn't show the build-up note");
+  const taken = damageTakenPage();
+  check(/class="flagged bug"[^>]*>Scab Mauler/.test(taken) && /class="flagged bug"[^>]*>Pack Master/.test(taken), "Enemy bugs: Enemy damage on me doesn't mark the Mauler and the Pack Master");
+  check(taken.includes("bugs.html#pack-master-the-charge-against-an-ogryn-who-blocks"), "Enemy bugs: Enemy damage on me doesn't show the Pack Master note");
+  check(!taken.includes("pack-master-his-blows-electrocute"), "Enemy bugs: the Pack Master's electrocution note belongs on Damage I deal");
+  view.enemy = "renegade_captain";
+  build.diff = "d3";
+  check(!staggerPage().includes("havoc-the-resistance-to-stagger"), "Enemy bugs: the Havoc stagger note shows outside Havoc");
+  const havoc = DIFFICULTIES.find(difficulty => difficulty.r >= 16);
+  if (havoc) {
+    build.diff = havoc.id;
+    check(staggerPage().includes("havoc-the-resistance-to-stagger"), "Enemy bugs: the Havoc stagger note is missing on a high Havoc rank");
+  }
+  const maelstrom = DIFFICULTIES.find(difficulty => difficulty.maelstrom);
+  build.diff = maelstrom.id;
+  check(missionSwitches().includes("bug-mark bug"), "Mission bugs: the Maelstrom bonuses aren't marked");
+  const maelstromSwitches = missionSwitches();
+  check(!maelstromSwitches.includes("data-toggle") && (maelstromSwitches.match(/disabled/g) || []).length === 2, "Mission bugs: the Maelstrom bonuses can still be switched on");
+  check(maelstromSwitches.includes("since version 1.13.0") && maelstromSwitches.includes("bugs.html#maelstrom-three-effects-that-never-come"), "Mission bugs: the Maelstrom bonuses don't say why or link the card");
+  const statsOnMaelstrom = JSON.stringify(totalStats("melee", false));
+  for (const key of ["maelstromCooldown", "maelstromGrenades", "blessed", "blessedAttacker"]) view[key] = true;
+  check(JSON.stringify(totalStats("melee", false)) === statsOnMaelstrom, "Mission bugs: an old Maelstrom setting still changes your stats");
+  for (const key of ["maelstromCooldown", "maelstromGrenades", "blessed", "blessedAttacker"]) delete view[key];
+  for (const [name, page] of [["Damage I deal", damageDealtPage], ["Enemy stagger", staggerPage]]) {
+    const html = page();
+    check(!html.includes('data-toggle="blessed"') && html.includes("Blessed by Nurgle") && html.includes("since version 1.13.0"), `Mission bugs: ${name} still lets you bless the enemy`);
+  }
+  build.diff = "d3";
+  check(!missionSwitches().includes("bug-mark"), "Mission bugs: a mark shows outside Maelstrom");
+
+  check(knownBug("broker_blitz_missile_launcher") === "text", "Talent notes: Boom Bringer isn't marked");
+  check(knownBug("psyker_combat_ability_force_field") === "bug", "Talent notes: Telekine Shield should stay red with both cards");
+  build = emptyBuild("psyker");
+  const notes = talentNoteText("psyker_combat_ability_force_field");
+  check(notes.includes("telekine-shield-you-go-back"), "Talent notes: Telekine Shield doesn't show its second card");
+  build = emptyBuild("veteran");
+  build.tal = currentClass().nodes.filter(node => node.t === "veteran_combat_ability_revive_nearby_allies").map(node => node.id);
+  check(buggedBox().includes("revives-at-the-end-of-a-mission"), "Talent notes: the shout revive doesn't show the revive note");
+  build = before;
+  Object.assign(view, viewBefore);
 }
 
 // Weapon bug marks: every entry names real weapons, says who found it, links its card, and shows where it should. No numbers change.
@@ -1429,4 +1515,52 @@ function testAttackTypes(check) {
   }
   const arcMaul = baseWeapons.powermaul_p3_m1 || Object.values(baseWeapons).find(weapon => weapon.acts.action_pushfollow_special?.k === "weapon_shout");
   check(attacksOf(arcMaul).some(attack => attack.label.startsWith("Push follow-up blast")), "Names: the Arc Maul's push follow-up blast is missing");
+}
+
+// Strength raises cleave (damage_profile.lua:40, power_level.lua:87-89). Corwin's example from issue #2:
+// Rashad Mk III Combat Axe, first heavy (hit mass 1.5), +60% Strength, against Poxwalkers.
+function testCleaveStrength(check) {
+  useBuild("veteran", { diff: DIFFICULTIES[0].id });
+  const weapon = baseWeapons.combataxe_p1_m1;
+  const heavy = attacksOf(weapon).find(attack => attack.swings[0].action === "action_left_heavy").swings[0].profile;
+  const mass = enemyMass(enemiesById.chaos_poxwalker);
+  check(heavy.hm === 1.5 && mass === 1.5, `Cleave: expected hit mass 1.5 on both, got ${heavy.hm} and ${mass}`);
+  check(enemiesHit(heavy, {}, mass, weapon) === 1, "Cleave: with no Strength the heavy should stop at one Poxwalker");
+  check(enemiesHit(heavy, { power_level_modifier: 1.6 }, mass, weapon) === 2, "Cleave: +60% Strength should reach 2 Poxwalkers");
+  check(enemiesHit(heavy, { melee_heavy_power_level_modifier: 1.6 }, mass, weapon) === 2, "Cleave: heavy Strength counts on a heavy");
+  check(enemiesHit(heavy, { weakspot_power_level_modifier: 1.6 }, mass, weapon) === 1, "Cleave: weakspot Strength must not count");
+  check(enemiesHit(heavy, { ranged_power_level_modifier: 1.6 }, mass, weapon) === 1, "Cleave: ranged Strength must not count on a melee swing");
+}
+
+// Six blessings put their stats on the enemy or switch them on and off, and now come from the game data.
+function testEnemyDebuffBlessings(check) {
+  const find = name => Object.values(GAME.fams).flat().filter(blessing => blessing.n === name);
+  const expect = {
+    Thunderous: ["rending_multiplier", 0.025, 16],
+    "Uncanny Strike": ["rending_multiplier", 0.025, 16],
+    Supercharge: ["rending_multiplier", 0.025, 16],
+    Skullcrusher: ["damage_vs_staggered", 0.1, 8],
+    Thunderstrike: ["impact_modifier", 0.1, 8],
+  };
+  for (const [name, [stat, value, most]] of Object.entries(expect)) {
+    const all = find(name);
+    check(all.length > 0, `Blessings: ${name} is missing`);
+    for (const blessing of all) {
+      const buff = asList(blessing.b).find(entry => entry.s === stat);
+      check(buff && buff.tb && buff.k === "stack" && buff.v === value && buff.m === most && buff.d === 5, `Blessings: ${name} (${blessing.id}) should put ${stat} ${value} x${most} on the enemy`);
+    }
+  }
+  for (const blessing of find("Limbsplitter")) {
+    const buff = asList(blessing.b).find(entry => entry.s === "melee_power_level_modifier");
+    const hammer = blessing.id.includes("ogryn_hammer_2h_p1");
+    check(buff && buff.cd > 0 && buff.v === (hammer ? 0.25 : 0.6), `Blessings: Limbsplitter (${blessing.id}) should give ${hammer ? 0.25 : 0.6} Strength`);
+    const upgrade = readUpgrade(blessing);
+    check(upgrade.firstAttack && upgrade.firstAttack.power === buff.v && !upgrade.buffs.includes(buff), `Blessings: Limbsplitter (${blessing.id}) should count once per ${buff.cd} s, not always`);
+  }
+  // The ratings read brittleness once, from the data, and Skullcrusher once.
+  for (const blessing of find("Thunderous")) check(readUpgrade(blessing).brittleness === 0.4, `Blessings: Thunderous (${blessing.id}) should be 40% brittleness`);
+  for (const blessing of find("Skullcrusher")) {
+    const count = readUpgrade(blessing).buffs.filter(buff => buff.s === "damage_vs_staggered").length;
+    check(count === 1, `Blessings: Skullcrusher (${blessing.id}) counted ${count} times`);
+  }
 }

@@ -131,7 +131,6 @@ function totalStats(slot, useSwitches, moment = null, enemyTags = []) {
 
   if (moment) addAbilityBonuses(stats, onEnemy, moment, enemyTags);
   addHavocPenalties(stats);
-  addMaelstromBonuses(stats);
   addEventBonuses(stats);
   addWoundResistance(stats);
   stats.onEnemy = onEnemy;
@@ -163,19 +162,6 @@ function addHavocPenalties(stats) {
   stats.max_health_modifier = (stats.max_health_modifier ?? 1) + (havoc.pl_max_health_modifier || 0);
   stats.toughness_regen_rate_modifier =
     (stats.toughness_regen_rate_modifier ?? 1) + (havoc.pl_toughness_regen_rate_modifier || 0);
-}
-
-// Some Maelstrom missions help you out. Which ones are on is picked next to the difficulty.
-function addMaelstromBonuses(stats) {
-  if (!onMaelstrom()) return;
-  if (view.maelstromCooldown) {
-    const stat = "combat_ability_resource_cost_per_use_modifier";
-    stats[stat] = (stats[stat] ?? 1) + GAME.maelstrom.cooldown[stat];
-  }
-  if (view.maelstromGrenades) {
-    const stat = "extra_max_amount_of_grenades";
-    stats[stat] = (stats[stat] ?? 0) + GAME.maelstrom.grenades[stat];
-  }
 }
 
 // Most stats are multipliers that start at 1.

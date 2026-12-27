@@ -12,6 +12,8 @@ function attackOptions(enemyName) {
     .sort((a, b) => b.d - a.d);
 }
 
+const enemyIdsNamed = name => [...new Set(attacksByEnemy[name].map(attack => attack.b))];
+
 function attackLabel(attack) {
   if (attack.hz) return "Standing in it";
   return readableName(attack.l) + (attack.ty === "ranged" ? " (gun)" : "");
@@ -26,6 +28,7 @@ function damageTakenPage() {
 
   return `
     ${attackControls(attack, options)}
+    ${enemyBugNotes(enemyIdsNamed(view.attacker), "taken")}
     <div class="grid">
       ${outcomeCard(player, attack, result)}
       ${card("Hit by hit", table(["#", "Time", "Damage before toughness", "Toughness left", "Health left"], result.rows))}
@@ -87,18 +90,17 @@ function attackControls(attack, options) {
   ];
 
   return `<div class="bar">
-    <label>Enemy ${dropdown(
+    <label>Enemy ${enemyPicker(
       "v.attacker",
-      optionList(
-        names.map(name => [name, name]),
-        view.attacker,
-      ),
+      names.map(name => [name, name, enemyIdsNamed(name)]),
+      view.attacker,
+      "taken",
     )}</label>
     <label>Attack ${dropdown("v.attack", optionList(attacks, attackKey(attack)))}</label>
     <label>Count by ${dropdown("v.countBy", optionList(countModes, view.countBy))}</label>
     ${view.countBy === "hits" ? numberInput("Hits", "hits", 'min="1" max="500"') : bySeconds}
     <label>You're ${dropdown("v.movement", optionList(movements, view.movement))}</label>
-    ${onHavoc() || attack.ty !== "ranged" ? "" : viewSwitch("blessedAttacker", "Blessed by Nurgle")}
+    ${onHavoc() || attack.ty !== "ranged" ? "" : deadSwitch("Blessed by Nurgle", "nurgleBlessing")}
     ${onEventMission() ? viewSwitch("recklessAttacker", "Near an Aura of Recklessness") : ""}
     ${numberInput("Toughness at start", "startToughness", 'min="0" max="100"', "%")}
   </div>`;

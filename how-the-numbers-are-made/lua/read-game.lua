@@ -913,6 +913,35 @@ function buff(name, ov, lab)
       end
     end
   end
+  -- Limbsplitter's kind: one set of stats that is on, then off for a while after a hit (weapon_trait_proc_conditional_switch_buff).
+  -- The first set is the "on" one (base_weapon_trait_buff_templates.lua, power_bonus_on_first_attack); cd is how long it stays off.
+  local switch = get("conditional_switch_stat_buffs")
+  if type(switch) == "table" and type(switch[1]) == "table" then
+    for s, v in pairs(switch[1]) do
+      if isn(v) then
+        r[#r + 1] = { s = s, v = v, k = "proc", m = 1, b = lab or name, cd = isn(get("no_power_duration")), ty = BS.stat_buff_types[s] }
+      end
+    end
+  end
+  -- Blessings like Thunderous and Skullcrusher put a buff on the enemy they hit (target_buff_data, added by
+  -- _add_debuff_on_hit_proc). Its stats are the enemy's, so they are marked tb; it stacks up to the enemy buff's own limit.
+  local tbd = rawget(b, "target_buff_data")
+  if type(tbd) == "table" and tbd.internal_buff_name and BT[tbd.internal_buff_name] and not lab then
+    local deb = BT[tbd.internal_buff_name]
+    local own = ov and type(ov.target_buff_data) == "table" and ov.target_buff_data or {}
+    local most = isn(rawget(deb, "max_stacks_cap")) or isn(rawget(deb, "max_stacks")) or 1
+    if isn(tbd.max_stacks) then
+      most = math.min(most, tbd.max_stacks)
+    end
+    for _, e in ipairs(buff(tbd.internal_buff_name, nil, tbd.internal_buff_name)) do
+      e.tb = true
+      e.k = "stack"
+      e.m = most
+      e.d = isn(rawget(deb, "duration"))
+      e.ps = isn(own.num_stacks_on_proc) or isn(tbd.num_stacks_on_proc)
+      r[#r + 1] = e
+    end
+  end
   if child and not lab then
     local cb = buff(child, ov, name)
     for i = #r, 1, -1 do

@@ -36,15 +36,9 @@ function statsAgainstEnemy(slot, useSwitches, moment = null) {
     }
   }
   addMarks(stats, enemiesById[view.enemy]);
-  if (isBlessed()) {
-    for (const armour of ARMOUR_IDS) stats.onEnemy[armour + "_damage"] = BLESSED_DAMAGE;
-  }
   return stats;
 }
 
-// Blessed enemies glow, take 35% less damage and soak up ten times the cleave.
-const BLESSED_DAMAGE = 1 + GAME.maelstrom.blessed.unarmored_damage;
-const isBlessed = () => view.blessed && !onHavoc();
 const WEAK_BOSS_HEALTH = GAME.maelstrom.bosses;
 const canBeWeakBoss = enemy => onMaelstrom() && !!WEAK_BOSS_HEALTH[enemy.id];
 
@@ -69,7 +63,7 @@ function damageDealtPage() {
     isHead,
     armour: armourAt(enemy, isHead),
     health: healthNow(enemy),
-    mass: enemyMass(enemy) * (isBlessed() ? GAME.maelstrom.blessed.consumed_hit_mass_modifier : 1),
+    mass: enemyMass(enemy),
   };
 
   const weapons = HANDS.map(equipped).filter(Boolean);
@@ -77,7 +71,7 @@ function damageDealtPage() {
 
   return `
     <div class="bar">
-      <label>Enemy ${dropdown("v.enemy", optionList(targetEnemies, view.enemy))}</label>
+      <label>Enemy ${enemyPicker("v.enemy", targetEnemies.map(([id, name]) => [id, name, [id]]), view.enemy, "dealt")}</label>
       <label>Aim ${dropdown(
         "v.aim",
         optionList(
@@ -99,6 +93,7 @@ function damageDealtPage() {
         ),
       )}</label>
     </div>
+    ${enemyBugNotes([view.enemy], "dealt")}
     ${abilityCard()}
     ${enemyStateCard()}
     <p class="headline">${escapeHtml(enemy.n)}: <b>${whole(target.health)}</b> health on
@@ -197,7 +192,7 @@ function enemyStateCard() {
       <label>Staggered ${dropdown("v.stagger", optionList(staggers, String(view.stagger)))}</label>
       <label>Hit from ${dropdown("v.side", optionList(sides, view.side))}</label>
       ${states.join("")}
-      ${onHavoc() ? "" : viewSwitch("blessed", "Blessed by Nurgle (glowing)")}
+      ${onHavoc() ? "" : deadSwitch("Blessed by Nurgle (glowing)", "nurgleBlessing")}
       ${canBeWeakBoss(enemy) ? viewSwitch("weakBoss", "Spawned as a specialist (40% health)") : ""}
       ${canBeRotten(enemy) ? viewSwitch("rotten", "Rotten Armour") : ""}
       ${canBeShrineBoss(enemy) ? viewSwitch("shrineBoss", "Shrine boss (+50% health, shrugs off huge hits)") : ""}

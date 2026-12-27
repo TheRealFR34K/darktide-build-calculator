@@ -4,10 +4,6 @@
 const view = {
   tab: "build",
 
-  // Maelstrom missions
-  maelstromCooldown: false,
-  maelstromGrenades: false,
-
   // Event missions
   event: false,
   shrines: 0,
@@ -23,7 +19,6 @@ const view = {
   states: {},
   abilityActive: false,
   debuffs: {},
-  blessed: false,
   weakBoss: false,
   rotten: false,
   shrineBoss: false,
@@ -46,7 +41,6 @@ const view = {
   accuracy: 100,
   movement: "stand",
   startToughness: 100,
-  blessedAttacker: false,
   recklessAttacker: false,
 
   // Toughness: how often each source happens
@@ -192,9 +186,7 @@ const viewSwitch = (setting, text) =>
 
 // What the mission itself changes about you. What it changes about enemies is on the damage pages.
 function missionSwitches() {
-  if (onMaelstrom()) {
-    return viewSwitch("maelstromCooldown", "Faster abilities (-20%)") + viewSwitch("maelstromGrenades", "+2 grenades");
-  }
+  if (onMaelstrom()) return deadSwitch("Faster abilities (-20%)", "maelstromBonuses", false) + deadSwitch("+2 grenades", "maelstromBonuses");
   if (!canHaveEvent()) return "";
   const eventSwitch = viewSwitch("event", `Event: ${escapeHtml(GAME.event.n)}`);
   if (!view.event) return eventSwitch;

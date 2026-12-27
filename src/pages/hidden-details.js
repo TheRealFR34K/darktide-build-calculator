@@ -121,3 +121,46 @@ function perkDetails(perks) {
     .join("");
   return text ? `<details class="perk-details"><summary>Hidden details on these perks</summary>${text}</details>` : "";
 }
+
+// The enemy pickers. Enemies with a listed bug get the same circle as weapons; `ids` are every enemy behind the entry.
+function enemyPicker(field, entries, chosen, page) {
+  const options = entries.map(([value, text, ids]) => {
+    const kind = enemyBugKind(ids, page);
+    if (!kind) return option(value, text, chosen);
+    return `<option value="${escapeHtml(value)}" class="flagged ${kind}"${value === chosen ? " selected" : ""}>${escapeHtml(text)} <span class="bug-mark ${kind}">!</span></option>`;
+  });
+  return `<select class="enemy-select" data-field="${field}"><button><selectedcontent></selectedcontent></button>${options.join("")}</select>`;
+}
+
+function enemyBugKind(ids, page) {
+  const kinds = ids.map(id => knownEnemyBug(id, page));
+  if (kinds.includes("bug")) return "bug";
+  return kinds.includes("text") ? "text" : null;
+}
+
+// What's wrong with the picked enemy, under the picker.
+function enemyBugNotes(ids, page) {
+  const entries = [...new Set(ids.flatMap(id => knownEnemyBugs(id, page)))];
+  return entries
+    .map(
+      entry =>
+        `<p class="blessing-bug">${bugLabel(entry.kind)} <small>${escapeHtml(entry.what)} Found by Keet. ${keetPageLink(entry.card, "Details on Keet's page")}.</small></p>`,
+    )
+    .join("");
+}
+
+// A bug of a whole kind of mission, beside what it concerns.
+function missionBugNote(key) {
+  const entry = MISSION_BUGS[key];
+  return `<p class="blessing-bug">${bugLabel(entry.kind)} <small>${escapeHtml(entry.what)} Found by Keet. ${keetPageLink(entry.card, "Details on Keet's page")}.</small></p>`;
+}
+
+// A mission effect the game never hands out: shown greyed out so nobody counts on it, and changing nothing.
+// Several in a row share one note: pass false to all but the last.
+const deadSwitch = (text, key, withNote = true) =>
+  `<label class="dead-switch"><input type="checkbox" disabled> ${text}${missionBugMark(key)}${withNote ? ` <small>The game hasn't given ${key === "maelstromBonuses" ? "these" : "this"} since version 1.13.0. ${keetPageLink(MISSION_BUGS[key].card, "Details on Keet's page")}.</small>` : ""}</label>`;
+
+const missionBugMark = key => {
+  const entry = MISSION_BUGS[key];
+  return ` <span class="bug-mark ${entry.kind}" title="${escapeHtml(BUG_LABELS[entry.kind] + ": " + entry.what)}">!</span>`;
+};
