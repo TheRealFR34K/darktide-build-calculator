@@ -23,8 +23,7 @@ function staggerPage() {
       <label>Aim ${dropdown("v.aim", optionList(aims, view.aim))}</label>
       ${enemy.balance.midAttack ? viewSwitch("midAttack", "In the middle of its toughest attack") : ""}
       ${canBurn ? burnBox : ""}
-      ${onHavoc() ? "" : viewSwitch("blessed", "Blessed by Nurgle (glowing)")}
-      ${onMaelstrom() ? viewSwitch("tougherStagger", "Mission with hard to stagger enemies") : ""}
+      ${isPicked("maelstrom", "blessing") ? viewSwitch("blessed", "Blessed by Nurgle (glowing)") : ""}
     </div>
     ${staggerHeadline(enemy)}
     ${melee ? comboCard(melee, enemy) : ""}
@@ -35,6 +34,7 @@ function staggerPage() {
 
 function staggerHeadline(enemy) {
   const name = escapeHtml(enemy.n);
+  if (cantStaggerHere(enemy)) return `<p class="headline">${name}: <b>can't be staggered</b> at all during Heinous Rituals.</p>`;
   if (!canStagger(enemy)) return `<p class="headline">${name}: <b>can't be staggered</b> by normal attacks.</p>`;
 
   const needs = ["light", "medium", "heavy"]

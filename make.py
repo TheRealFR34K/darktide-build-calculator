@@ -16,6 +16,7 @@ SCRIPTS = [
     "logic/data.js",
     "logic/talent-fixes.js",
     "logic/known-bugs.js",
+    "logic/modes.js",
     "logic/build.js",
     "logic/talents.js",
     "logic/stats.js",
@@ -49,6 +50,7 @@ SCRIPTS = [
     "pages/stagger-page.js",
     "pages/toughness-page.js",
     "pages/cheat-sheet-page.js",
+    "pages/mode-pages.js",
     "app.js",
 ]
 

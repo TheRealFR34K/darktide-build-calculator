@@ -105,6 +105,7 @@ class Game:
         sandbox.run(self.lua, "weapon-card.lua")
         sandbox.run(self.lua, "ticks-and-grenades.lua")
         sandbox.run(self.lua, "mission-modifiers.lua")
+        sandbox.run(self.lua, "game-modes.lua")
 
     def text(self, key):
         return self.texts.get(text_id(key))
@@ -364,6 +365,48 @@ def read_event(game, event_id):
     }
 
 
+def stats_the_calculator_reads():
+    """Stat names the calculator's own code uses, so a mode's bonus is only called counted when it really is."""
+    code = "\n".join(path.read_text(encoding="utf-8") for path in (HERE.parent / "src" / "logic").glob("*.js"))
+    known = set(re.findall(r"\b[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b", code))
+    known |= set(re.findall(r'"([a-z][a-z0-9]*)"', code))  # one-word stats such as "damage"
+    # Names the code puts together: a slot or armour in front of the rest ("melee" + "_attack_speed").
+    armours = re.findall(r'"([a-z_]+)"', re.search(r"const ARMOUR_IDS = \[([^\]]*)\]", code).group(1))
+    endings = set(re.findall(r'\+ "(_[a-z_]+)"', code)) | set(re.findall(r"`\$\{[^}]*\}(_[a-z_]+)`", code))
+    for front in ["melee", "ranged", *armours]:
+        known |= {front + ending for ending in endings}
+    return known
+
+
+def mark_counted(effects, known):
+    for effect in effects or []:
+        stat = effect["s"]
+        effect["c"] = stat in known or bool(re.fullmatch(r"damage_taken_by_\w+_multiplier", stat))
+
+
+def read_modes(game, in_play):
+    """What the Maelstrom, Havoc, Mortis Trials and Expedition tabs offer."""
+    known = stats_the_calculator_reads()
+    mortis = game.ask("mode_mortis")
+    for buff in mortis["buffs"]:
+        for kind in ("fx", "sw", "lerp"):
+            mark_counted(buff.get(kind), known)
+        buff["d"] = re.sub(r"\{#[^}]*\}", "", buff.get("d") or "")  # colour tags
+    source = Path(game.source) / "scripts"
+    shoot = (source / "extension_systems/behavior/nodes/actions/bt_shoot_action.lua").read_text(encoding="utf-8-sig")
+    havoc_code = (source / "utilities/havoc.lua").read_text(encoding="utf-8-sig")
+    fading = re.search(r"havoc_rank >= (\d+) and havoc_rank <= (\d+) then.*?havoc_rank >= (\d+) then", havoc_code, re.S)
+    havoc = game.ask("mode_havoc", game.lua.table(*in_play["havoc_circumstances"]))
+    havoc["fading"] = [int(fading[1]), int(fading[3])]
+    havoc["auricShots"] = float(re.search(r"is_auric\(\) then\s+cooldown = cooldown \* ([\d.]+)", shoot)[1])
+    return {
+        "maelstrom": game.ask("mode_maelstrom", game.lua.table(*in_play["maelstrom_missions"])),
+        "havoc": havoc,
+        "mortis": mortis,
+        "expedition": game.ask("mode_expedition"),
+    }
+
+
 def game_version(source):
     log = subprocess.run(["git", "-C", source, "log", "-1", "--format=%s"], capture_output=True, text=True).stdout
     return (re.findall(r"\d+\.\d+\.\d+", log) or [""])[0]
@@ -443,6 +486,7 @@ def main(data, source):
         "stagger": {**game.ask("stagger_settings"), "tougher": game.ask("tougher_balance")},
         "marks": read_marks(game, game.ask("blight_marks")),
         "event": read_event(game, in_play["live_event"]),
+        "modes": read_modes(game, in_play),
         "ver": game_version(source),
     }
     hidden = [["weapon", w["id"], f"{w['pattern']} {w['mark']} {w['family']}"] for w in unconfirmed]

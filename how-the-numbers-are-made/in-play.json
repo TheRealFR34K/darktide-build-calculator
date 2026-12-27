@@ -2,5 +2,41 @@
   "live_event": "saints_grudge",
   "hidden_enemies": [
     "chaos_daemonhost_torment"
+  ],
+  "maelstrom_missions": [
+    "flash_mission_01",
+    "flash_mission_02",
+    "flash_mission_03",
+    "flash_mission_04",
+    "flash_mission_06",
+    "flash_mission_07",
+    "flash_mission_09",
+    "flash_mission_10",
+    "flash_mission_11",
+    "flash_mission_12",
+    "flash_mission_13",
+    "high_flash_mission_01",
+    "high_flash_mission_02",
+    "high_flash_mission_03",
+    "high_flash_mission_04",
+    "high_flash_mission_06",
+    "high_flash_mission_07",
+    "high_flash_mission_09",
+    "high_flash_mission_10",
+    "high_flash_mission_11",
+    "high_flash_mission_12",
+    "high_flash_mission_13"
+  ],
+  "havoc_circumstances": [
+    "mutator_havoc_rotten_armor",
+    "mutator_havoc_armored_infected",
+    "mutator_havoc_poxwalker_spewers",
+    "mutator_havoc_chaos_rituals",
+    "mutator_increased_difficulty",
+    "mutator_highest_difficulty",
+    "darkness_01",
+    "darkness_hunting_grounds_01",
+    "ventilation_purge_01",
+    "ember_01_havoc"
   ]
 }

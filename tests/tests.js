@@ -45,6 +45,7 @@ function runTests(damageCases, { skipKnownNumbers = false } = {}) {
   if (!skipKnownNumbers) testRealBoltShots(check);
   if (!skipKnownNumbers) testRealLightningZaps(check);
   testVeryTankyBuild(check);
+  testModeTabs(check);
   if (!skipKnownNumbers) testMissionModifiers(check, isClose);
 
   build = emptyBuild("veteran");
@@ -943,12 +944,141 @@ function testVeryTankyBuild(check) {
   const { base } = currentClass();
   const normalHealth = base.hp;
   base.hp = 1e7;
-  for (const attacker of Object.keys(attacksByEnemy)) {
+  for (const attacker of Object.keys(attacksByEnemy())) {
     view.attacker = attacker;
     check(damageTakenPage().includes("400+"), `${attacker}: no result for a build it can't down`);
   }
   base.hp = normalHealth;
   view.attacker = "Crusher";
+}
+
+// The Maelstrom, Havoc, Mortis Trials and Expedition tabs: when each can be used, what clears what, and what they change.
+function testModeTabs(check) {
+  const before = { ...view, modes: view.modes, modeNote: view.modeNote };
+  const reset = diff => {
+    useBuild("veteran", { diff });
+    clearModes();
+    view.modeNote = "";
+  };
+  const open = () => MODE_KINDS.filter(isModeOpen).join(",");
+
+  // Which tabs open on which difficulty.
+  for (const diff of ["d0", "d1", "d2", "d3", "d4"]) {
+    reset(diff);
+    check(open() === "mortis,expedition", `${diff}: open mode tabs are ${open()}`);
+  }
+  for (const diff of ["d6", "d5"]) {
+    reset(diff);
+    check(open() === "maelstrom", `${diff}: open mode tabs are ${open()}`);
+  }
+  for (const diff of ["h1", "h16", "h40"]) {
+    reset(diff);
+    check(open() === "havoc", `${diff}: open mode tabs are ${open()}`);
+  }
+  reset("d4");
+  check(/Maelstrom/.test(modeLock("maelstrom")) && /Havoc/.test(modeLock("havoc")), "A locked tab doesn't say why");
+  check(header().includes('data-tab="havoc" class="mode-tab locked" disabled'), "The Havoc tab isn't greyed out on Auric");
+
+  // Mortis Trials or Expeditions, never both, in both directions.
+  const mortis = MORTIS.buffs.find(buff => countedEffects(buff.fx).length);
+  pickModifier("mortis", mortis.id, true);
+  pickModifier("expedition", "storm", true);
+  check(!hasPicks("mortis") && hasPicks("expedition"), "Picking an Expedition modifier left the Mortis Trials ones on");
+  check(view.modeNote.startsWith("Mortis Trials modifiers cleared"), "No note when the Mortis Trials picks were cleared");
+  pickModifier("mortis", mortis.id, true);
+  check(hasPicks("mortis") && !hasPicks("expedition"), "Picking a Mortis Trials bonus left the Expedition ones on");
+  check(view.modeNote.startsWith("Expeditions modifiers cleared"), "No note when the Expedition picks were cleared");
+  check(activeMode() === "mortis", "The Mortis Trials aren't the mode that counts");
+  check(header().includes("mode-banner"), "No banner on the other tabs while a mode counts");
+
+  // Changing the difficulty to one without the mode switches it off, with a note.
+  build.diff = "h40";
+  check(activeMode() === null, "Mortis Trials bonuses count on Havoc");
+  dropLockedModes();
+  check(!hasPicks("mortis") && /switched off/.test(view.modeNote), "Mortis Trials picks stayed on after moving to Havoc");
+
+  // A Mortis Trials bonus counts in your stats, and the cheat sheet's scores don't move.
+  reset("d4");
+  const gene = MORTIS.buffs.find(buff => countedEffects(buff.fx).some(effect => effect.s === "damage" && !effect.from));
+  const plain = multiplier(totalStats("melee", false), "damage");
+  const plainScore = JSON.stringify(onDifficulty(SCORED_ON, () => weaponRatings("melee")));
+  pickModifier("mortis", gene.id, true);
+  const geneDamage = countedEffects(gene.fx).find(effect => effect.s === "damage").v;
+  check(Math.abs(multiplier(totalStats("melee", false), "damage") - plain - geneDamage) < 1e-9, `${gene.n} isn't in your damage`);
+  check(buffSources().some(source => source.n === "Mortis Trials: " + gene.n), "The Mortis Trials bonus isn't in the breakdown");
+  check(JSON.stringify(onDifficulty(SCORED_ON, () => weaponRatings("melee"))) === plainScore, "A Mortis Trials bonus moved the scores");
+
+  // A bonus that builds up counts the share that's built.
+  const lerp = MORTIS.buffs.find(buff => countedEffects(buff.lerp).length && !countedEffects(buff.fx).length);
+  if (lerp) {
+    reset("d4");
+    const effect = countedEffects(lerp.lerp)[0];
+    pickModifier("mortis", lerp.id, true);
+    pickModifier("mortis", lerp.id + "|share", 0.5);
+    const from = effect.from ?? (effect.ty === "multiplicative_multiplier" ? 1 : 0);
+    const half = mortisEffects(lerp)[0].v;
+    check(Math.abs(half - (from + (effect.v - from) / 2)) < 1e-9, `${lerp.n} at half built gives ${half}`);
+    pickModifier("mortis", lerp.id, false);
+    check(!Object.keys(view.modes.mortis).length, "Dropping a bonus left its settings behind");
+  }
+
+  // Expedition weather only shows when picked.
+  reset("d4");
+  const weather = name => Object.values(attacksByEnemy()).flat().some(attack => attack.md && attack.b === name);
+  check(!weather("exp_lightning") && !weather("exp_flies"), "Expedition weather shows without being picked");
+  pickModifier("expedition", "storm", true);
+  check(weather("exp_lightning") && !weather("exp_flies"), "Voltaic Storm doesn't bring its lightning");
+  pickModifier("expedition", "flies", true);
+  check(weather("exp_flies"), "The flies don't show when picked");
+  pickModifier("expedition", "rotten", true);
+  check(canBeRotten(enemiesById.renegade_executor), "Expedition Rotten Armour isn't on the Maulers");
+
+  // Maelstrom: the bonuses the text promises only count when ticked, and Monstrous Specialists bring weak bosses.
+  reset("d5");
+  const cooldownStat = Object.keys(GAME.maelstrom.cooldown)[0];
+  const cooldown = () => totalStats(null, false)[cooldownStat] ?? 1;
+  const plainCooldown = cooldown();
+  check(!canBeWeakMonster(enemiesById.chaos_spawn), "Weak Monstrosities without Monstrous Specialists");
+  pickModifier("maelstrom", "cooldown", true);
+  pickModifier("maelstrom", "monsters", true);
+  check(cooldown() !== plainCooldown, "The Maelstrom cooldown tick changes nothing");
+  check(canBeWeakMonster(enemiesById.chaos_spawn), "Monstrous Specialists don't bring weak Monstrosities");
+  check(!isBlessed(), "Enemies are blessed without the blessing being ticked");
+
+  // Havoc: from rank 16 gunners pause half as long and weak Monstrosities come, and the ritualists can't be staggered.
+  const gun = GAME.threats.find(attack => attack.ty === "ranged" && attack.cd);
+  reset("h15");
+  const pause15 = gunBurst(gun).pause;
+  check(!canBeWeakMonster(enemiesById.chaos_spawn), "Weak Monstrosities below Havoc 16");
+  build.diff = "h16";
+  check(Math.abs(gunBurst(gun).pause - pause15 * HAVOC_MODE.auricShots) < 1e-9, "Havoc 16 gunners don't pause less");
+  check(canBeWeakMonster(enemiesById.chaos_spawn), "No weak Monstrosities at Havoc 16");
+  const ritualist = enemiesById[RITUALIST];
+  if (ritualist) {
+    pickModifier("havoc", "mutator_havoc_chaos_rituals", true);
+    check(!canStagger(ritualist), "The ritualists can be staggered during Heinous Rituals");
+  }
+
+  // Every mode tab draws without broken numbers, locked or open.
+  const broken = /.{0,40}\b(NaN|undefined|null|Infinity|\[object)\b.{0,20}/;
+  for (const diff of ["d4", "d5", "h40"]) {
+    reset(diff);
+    for (const kind of MODE_KINDS) {
+      const text = PAGES[kind].draw().replace(/<[^>]*>/g, " ");
+      check(!broken.test(text), `${diff}, ${kind} tab: ${text.match(broken)?.[0]}`);
+    }
+  }
+  reset("d4");
+  for (const buff of MORTIS.buffs) pickModifier("mortis", buff.id, true);
+  for (const [id, page] of Object.entries(PAGES)) {
+    if (!isPageShown(page)) continue;
+    const text = page.draw().replace(/<[^>]*>/g, " ");
+    check(!broken.test(text), `Every Mortis Trials bonus on, ${id} page: ${text.match(broken)?.[0]}`);
+  }
+
+  clearModes();
+  Object.assign(view, before);
+  build = emptyBuild("veteran");
 }
 
 // Rotten Armour, Blight Marks and the live event, worked out by hand.
@@ -961,6 +1091,8 @@ function testMissionModifiers(check, isClose) {
   const linked = () => multiplier(statsAgainstEnemy("melee", false).onEnemy, "damage_taken_multiplier");
 
   useBuild("veteran", { diff: "h40" });
+  check(!canBeRotten(mauler), "Rotten Armour shows without being picked on the Havoc tab");
+  pickModifier("havoc", "mutator_havoc_rotten_armor", true);
   check(canBeRotten(mauler) && !canBeRotten(ogryn), "Rotten Armour is on the wrong enemies");
   // 10% of its health at x0.25, 15% at x0.5, 25% at x0.75, 25% at x1 and 25% at x1.25.
   expect("Rotten Armour toughness", rottenToughness(), 0.4 + 0.3 + 1 / 3 + 0.25 + 0.2);
@@ -985,6 +1117,7 @@ function testMissionModifiers(check, isClose) {
     for (const mark of GAME.event.marks) view.marks[mark.id] = true;
     check(!/NaN|undefined/.test(damageDealtPage()), "The event breaks Damage I deal");
   }
+  clearModes();
   Object.assign(view, before);
 }
 

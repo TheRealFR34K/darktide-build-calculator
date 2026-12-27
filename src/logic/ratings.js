@@ -43,13 +43,17 @@ const ratingCache = {}; // slot, class crit and horde toughness -> weapon id -> 
 // weapons look great.
 const SCORED_ON = "h40";
 
+// The modifiers picked on the mode tabs are left out too, so scores stay the same whatever is picked there.
 function onDifficulty(id, run) {
   const picked = build.diff;
+  const wasPaused = modesPaused;
   build.diff = id;
+  modesPaused = true;
   try {
     return run();
   } finally {
     build.diff = picked;
+    modesPaused = wasPaused;
   }
 }
 

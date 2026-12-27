@@ -1516,6 +1516,47 @@ function threats()
       ERR["hazard:" .. h[1]] = "missing"
     end
   end
+  local DPT_ALL = require("scripts/settings/damage/damage_profile_templates")
+  -- Expedition weather that hurts you. md names the modifier that brings it, so it only shows with that one.
+  local storm = "mutator_exp_dummy_lightning_storm"
+  local storm_name = PYLOC("loc_expeditions_modifier_environment_lightning_storm") or "Lightning storm"
+  local lightning = require("scripts/settings/damage/explosion_templates").lightning_strike_impact
+  if lightning then
+    local power = { lightning.static_power_level }
+    -- Without damage_falloff the game passes no dropoff (weapon_system.lua), so the ranged numbers go unused.
+    local function no_dropoff(profile)
+      local copy = {}
+      for k, v in pairs(profile) do
+        copy[k] = v
+      end
+      if not lightning.damage_falloff then
+        copy.power_distribution_ranged = nil
+      end
+      return copy
+    end
+    add("exp_lightning", "struck (centre)", no_dropoff(lightning.close_damage_profile), "explosion", power, { n = storm_name, md = storm })
+    add("exp_lightning", "struck (edge)", no_dropoff(lightning.damage_profile), "explosion", power, { n = storm_name, md = storm })
+  else
+    ERR["hazard:lightning_strike_impact"] = "missing"
+  end
+  -- The flies poison you for a while. Their power is a local inside interval_func, so it's read from the text.
+  local dot = require("scripts/settings/buff/expedition_buff_templates").expedition_nurgle_flies_dot
+  local file = io.open(SRC .. "scripts/settings/buff/expedition_buff_templates.lua", "rb")
+  local code = file and file:read("*a") or ""
+  if file then
+    file:close()
+  end
+  local flies_profile = code:match("expedition_nurgle_flies_dot.-DamageProfileTemplates%.([%w_]+)")
+  local flies_power = tonumber(code:match("expedition_nurgle_flies_dot.-local power_level = ([%d.]+)"))
+  if not (dot and flies_profile and flies_power) then
+    ERR["hazard:expedition_nurgle_flies_dot"] = "not found"
+  end
+  add("exp_flies", "swarmed", DPT_ALL[flies_profile or ""], "tick", { flies_power }, {
+    n = PYLOC("loc_expeditions_modifier_environment_necro_flies") or "Flies",
+    iv = dot and dot.interval,
+    hz = true,
+    md = "mutator_exp_dummy_nurgle_flies",
+  })
   return o
 end
 function havoc()

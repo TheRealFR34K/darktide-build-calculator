@@ -4,9 +4,9 @@
 const view = {
   tab: "build",
 
-  // Maelstrom missions
-  maelstromCooldown: false,
-  maelstromGrenades: false,
+  // What's picked on the Maelstrom, Havoc, Mortis Trials and Expedition tabs (logic/modes.js), and a note after picks get cleared.
+  modes: { maelstrom: {}, havoc: {}, mortis: {}, expedition: {} },
+  modeNote: "",
 
   // Event missions
   event: false,
@@ -69,6 +69,10 @@ const PAGES = {
   taken: { name: "Enemy damage on me", draw: damageTakenPage },
   stagger: { name: "Enemy stagger", draw: staggerPage },
   back: { name: "Toughness", draw: toughnessPage },
+  maelstrom: { name: "Maelstrom", draw: maelstromPage, mode: "maelstrom" },
+  havoc: { name: "Havoc", draw: havocPage, mode: "havoc" },
+  mortis: { name: "Mortis Trials", draw: mortisPage, mode: "mortis" },
+  expedition: { name: "Expeditions", draw: expeditionPage, mode: "expedition" },
   sheet: { name: "Cheat sheet", draw: cheatSheetPage },
 };
 const isPageShown = page => !page.isShown || page.isShown();
@@ -141,6 +145,7 @@ function ratingsOrWait(slot) {
 
 function draw() {
   applyDumpStats();
+  dropLockedModes();
   if (!isPageShown(PAGES[view.tab])) view.tab = "build";
 
   const oldTree = find(".talent-tree");
@@ -164,9 +169,16 @@ function header() {
     <optgroup label="Ready-made">${optionList(readyMade)}</optgroup>
     <optgroup label="Yours">${optionList(saved)}</optgroup>`;
 
+  // A mode's tab is greyed out on difficulties it doesn't have, and says why.
+  const tabButton = (id, page) => {
+    const locked = page.mode ? modeLock(page.mode) : "";
+    const classes = [view.tab === id && "on", page.mode && "mode-tab", locked && "locked", activeMode() === page.mode && "live"];
+    const lockedBits = locked ? ` disabled title="${escapeHtml(locked)}"` : "";
+    return `<button data-tab="${id}" class="${classes.filter(Boolean).join(" ")}"${lockedBits}>${page.name}</button>`;
+  };
   const tabs = Object.entries(PAGES)
     .filter(([, page]) => isPageShown(page))
-    .map(([id, page]) => `<button data-tab="${id}" class="${view.tab === id ? "on" : ""}">${page.name}</button>`);
+    .map(([id, page]) => tabButton(id, page));
 
   return `
     <h1>FR34K's Darktide Build Calculator
@@ -184,17 +196,15 @@ function header() {
       <button data-action="new">New</button>
       <span id="message"></span>
     </div>
-    <nav>${tabs.join("")}</nav>`;
+    <nav>${tabs.join("")}</nav>
+    ${modeBanner()}`;
 }
 
 const viewSwitch = (setting, text) =>
   `<label><input type="checkbox" data-toggle="${setting}" ${view[setting] ? "checked" : ""}> ${text}</label>`;
 
-// What the mission itself changes about you. What it changes about enemies is on the damage pages.
+// The live event's switches. Maelstrom, Havoc, the Mortis Trials and Expeditions have their own tabs.
 function missionSwitches() {
-  if (onMaelstrom()) {
-    return viewSwitch("maelstromCooldown", "Faster abilities (-20%)") + viewSwitch("maelstromGrenades", "+2 grenades");
-  }
   if (!canHaveEvent()) return "";
   const eventSwitch = viewSwitch("event", `Event: ${escapeHtml(GAME.event.n)}`);
   if (!view.event) return eventSwitch;
@@ -262,6 +272,8 @@ document.addEventListener("change", ({ target }) => {
     toggle,
     tick,
     mark,
+    modePick,
+    modeShare,
   } = target.dataset;
   const number = Number(target.value) || 0;
   const stacksIfChecked = target.checked ? Number(target.dataset.max) : 0;
@@ -271,6 +283,8 @@ document.addEventListener("change", ({ target }) => {
   else if (state) view.states[state] = target.checked;
   else if (toggle) view[toggle] = target.checked;
   else if (mark) view.marks[mark] = target.checked;
+  else if (modePick) pickModeFrom(modePick, target.checked);
+  else if (modeShare) pickModeFrom(modeShare + "|share", Number(target.value));
   else if (tick) view.tickStacks[tick] = number;
   else if (brittleness) view.brittleness = number;
   else if (debuff) view.debuffs[debuff] = stacksIfChecked;
@@ -281,6 +295,12 @@ document.addEventListener("change", ({ target }) => {
   else return;
   draw();
 });
+
+// "mortis|hordes_buff_x" or "mortis|hordes_buff_x|on": the mode, then what's picked on its tab.
+function pickModeFrom(key, value) {
+  const [kind, ...rest] = key.split("|");
+  pickModifier(kind, rest.join("|"), value);
+}
 
 /* ---- Buttons ---- */
 
@@ -339,6 +359,7 @@ function maxAllBuffs() {
 const REDRAW_ACTIONS = {
   new: () => (build = emptyBuild(build.cls)),
   "clear-talents": () => (build.tal = []),
+  "modes-off": clearModes,
   "clear-stimm": () => (build.stim = []),
   "all-off": () => (build.on = {}),
   "all-on": maxAllBuffs,

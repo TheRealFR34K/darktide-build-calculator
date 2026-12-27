@@ -3,10 +3,17 @@
 const attackKey = attack => [attack.b, attack.l, attack.p, attack.ty].join("|");
 
 // Different enemies can share a name (Scab and Dreg versions, for example), so attacks are grouped by it.
-const attacksByEnemy = Object.groupBy(GAME.threats, attack => attack.n);
+// Weather from an Expedition modifier only shows while that modifier is picked.
+const attacksByEnemy = () => Object.groupBy(GAME.threats.filter(isThreatHere), attack => attack.n);
+
+// The enemy picked earlier, or the first one if it went away with its modifier.
+function chosenAttacker() {
+  const byEnemy = attacksByEnemy();
+  return byEnemy[view.attacker] ? view.attacker : Object.keys(byEnemy).sort()[0];
+}
 
 function attackOptions(enemyName) {
-  const attacks = attacksByEnemy[enemyName];
+  const attacks = attacksByEnemy()[enemyName];
   return attacks
     .filter((attack, index) => attacks.findIndex(other => other.l + other.p === attack.l + attack.p) === index)
     .sort((a, b) => b.d - a.d);
@@ -18,7 +25,7 @@ function attackLabel(attack) {
 }
 
 function damageTakenPage() {
-  const options = attackOptions(view.attacker);
+  const options = attackOptions(chosenAttacker());
   const attack = options.find(choice => attackKey(choice) === view.attack) || options[0];
 
   const player = playerDefence();
@@ -74,7 +81,7 @@ function attackControls(attack, options) {
   const bySeconds =
     numberInput("Seconds", "seconds", 'min="0.5" max="120" step="0.5"') +
     (attack.hz ? "" : numberInput("Landing", "accuracy", 'min="0" max="100"', "%"));
-  const names = Object.keys(attacksByEnemy).sort();
+  const names = Object.keys(attacksByEnemy()).sort();
   const attacks = options.map(choice => [attackKey(choice), attackLabel(choice)]);
   const countModes = [
     ["hits", "Number of hits"],
@@ -91,14 +98,14 @@ function attackControls(attack, options) {
       "v.attacker",
       optionList(
         names.map(name => [name, name]),
-        view.attacker,
+        chosenAttacker(),
       ),
     )}</label>
     <label>Attack ${dropdown("v.attack", optionList(attacks, attackKey(attack)))}</label>
     <label>Count by ${dropdown("v.countBy", optionList(countModes, view.countBy))}</label>
     ${view.countBy === "hits" ? numberInput("Hits", "hits", 'min="1" max="500"') : bySeconds}
     <label>You're ${dropdown("v.movement", optionList(movements, view.movement))}</label>
-    ${onHavoc() || attack.ty !== "ranged" ? "" : viewSwitch("blessedAttacker", "Blessed by Nurgle")}
+    ${isPicked("maelstrom", "blessing") && attack.ty === "ranged" ? viewSwitch("blessedAttacker", "Blessed by Nurgle") : ""}
     ${onEventMission() ? viewSwitch("recklessAttacker", "Near an Aura of Recklessness") : ""}
     ${numberInput("Toughness at start", "startToughness", 'min="0" max="100"', "%")}
   </div>`;
@@ -149,14 +156,16 @@ function comparisonRow(name, { hits, afterFirst, player }) {
 
 function everyDifficulty(attack) {
   const chosen = build.diff;
-  const rows = DIFFICULTIES.map(difficulty => {
+  // Expedition weather only comes on the five normal difficulties.
+  const difficulties = attack.md ? DIFFICULTIES.filter(difficulty => !difficulty.r && !difficulty.maelstrom) : DIFFICULTIES;
+  const rows = difficulties.map(difficulty => {
     build.diff = difficulty.id;
     return comparisonRow(escapeHtml(difficulty.n), hitsToDown(attack, view.movement));
   });
   build.diff = chosen;
 
   return `<details class="card" open>
-    <summary><b>This attack on every difficulty</b>, Uprising to Havoc 40</summary>
+    <summary><b>This attack on every difficulty</b>, Uprising to ${escapeHtml(difficulties.at(-1).n)}</summary>
     ${table(comparisonHeadings("Difficulty"), rows)}
   </details>`;
 }
@@ -165,10 +174,11 @@ function everyEnemy() {
   // Fewest hits to down you first, then whatever leaves you with the least after one.
   const danger = ({ hits, afterFirst }) => hits * 1e4 + afterFirst.toughness + afterFirst.health;
 
-  const worstAttacks = Object.keys(attacksByEnemy)
+  const byEnemy = attacksByEnemy();
+  const worstAttacks = Object.keys(byEnemy)
     .sort()
     .map(name =>
-      attacksByEnemy[name]
+      byEnemy[name]
         .map(attack => ({ name, attack, result: hitsToDown(attack, view.movement) }))
         .reduce((worst, next) => (danger(next.result) < danger(worst.result) ? next : worst)),
     )

@@ -11,14 +11,15 @@ const FADE_TIME = 1;
 const FULL_FORCE = 5;
 
 // Some missions make common enemies much harder to stagger.
-const isTougher = enemy => onMaelstrom() && view.tougherStagger && !!GAME.stagger.tougher[enemy.id];
+// Picked on the Maelstrom tab. Havoc loads a list like it from rank 16, but the game never reads that one (see MODE_BUGS).
+const isTougher = enemy => onMaelstrom() && isPicked("maelstrom", "hardStagger") && !!GAME.stagger.tougher[enemy.id];
 
 // Stagger only looks at an enemy's main armour, even when you hit its head.
 const bodyArmour = enemy => ARMOUR_IDS.indexOf(enemy.a);
 
-// Some bosses ignore every normal kind of stagger.
+// Some bosses ignore every normal kind of stagger, and so do the ritualists of Heinous Rituals.
 const canStagger = enemy =>
-  !!enemy.balance.lasts && ["light", "medium", "heavy"].some(kind => enemy.balance.at[kind] >= 0);
+  !cantStaggerHere(enemy) && !!enemy.balance.lasts && ["light", "medium", "heavy"].some(kind => enemy.balance.at[kind] >= 0);
 
 const thresholdFor = (enemy, kind) =>
   (isTougher(enemy) ? GAME.stagger.tougher[enemy.id][kind] : null) ?? enemy.balance.at[kind];

@@ -2,7 +2,8 @@
 
 const onHavoc = () => !!currentDifficulty().r;
 const onMaelstrom = () => !!currentDifficulty().maelstrom;
-const canHaveEvent = () => !!GAME.event && !onHavoc() && !onMaelstrom();
+// Event missions are on the normal mission board, not in the Mortis Trials or an Expedition.
+const canHaveEvent = () => !!GAME.event && isNormalDifficulty() && !activeMode();
 const onEventMission = () => canHaveEvent() && view.event;
 
 // Shrine buffs you get on event missions.
@@ -66,7 +67,8 @@ function softenBigHit(damage, maxHealth, brackets) {
 
 /* ---- Rotten Armour ---- */
 
-const canBeRotten = enemy => onHavoc() && GAME.rotten.who.includes(enemy.id);
+// Picked on the Havoc or Expeditions tab.
+const canBeRotten = enemy => hasRottenArmour() && GAME.rotten.who.includes(enemy.id);
 const isRotten = enemy => canBeRotten(enemy) && view.rotten;
 
 // Rotten enemies take a quarter of your damage at full health and more as they get weaker.

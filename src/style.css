@@ -133,6 +133,59 @@ nav button.on {
   background: var(--background);
   border-color: var(--accent);
 }
+/* The Maelstrom, Havoc, Mortis Trials and Expedition tabs: greyed out on a difficulty that doesn't have them. */
+nav button.mode-tab.locked {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+nav button.mode-tab.live:not(.on) {
+  color: var(--amber);
+}
+.mode-banner,
+.mode-note {
+  margin: 8px 0 0;
+  padding: 6px 10px;
+  border-radius: 6px;
+}
+.mode-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  color: var(--text);
+  background: var(--field);
+  border: 1px solid var(--amber);
+}
+.mode-banner b {
+  color: var(--amber);
+}
+.mode-note {
+  color: var(--amber);
+}
+.mode-locked {
+  color: var(--amber);
+}
+.card label.mode-pick {
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
+}
+.mode-pick input {
+  flex: none;
+}
+.counted {
+  font-size: 0.85em;
+  white-space: nowrap;
+}
+.counted.yes {
+  color: var(--accent);
+}
+.counted.no {
+  color: var(--muted);
+}
+.mode-bugs li {
+  margin-bottom: 6px;
+}
 
 .bar {
   display: flex;

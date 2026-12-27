@@ -42,15 +42,15 @@ function statsAgainstEnemy(slot, useSwitches, moment = null) {
   return stats;
 }
 
-// Blessed enemies glow, take 35% less damage and soak up ten times the cleave.
+// Blessed enemies glow, take 35% less damage and soak up ten times the cleave. The game's code never blesses anyone
+// (see MODE_BUGS), so this only shows when you tick "count it as the text says" on the Maelstrom tab.
 const BLESSED_DAMAGE = 1 + GAME.maelstrom.blessed.unarmored_damage;
-const isBlessed = () => view.blessed && !onHavoc();
-const WEAK_BOSS_HEALTH = GAME.maelstrom.bosses;
-const canBeWeakBoss = enemy => onMaelstrom() && !!WEAK_BOSS_HEALTH[enemy.id];
+const isBlessed = () => view.blessed && isPicked("maelstrom", "blessing");
+const canBeWeakBoss = enemy => canBeWeakMonster(enemy);
 
 function healthNow(enemy) {
   let health = enemyHealth(enemy);
-  if (canBeWeakBoss(enemy) && view.weakBoss) health *= WEAK_BOSS_HEALTH[enemy.id];
+  if (canBeWeakBoss(enemy) && view.weakBoss) health *= weakMonsterHealth(enemy);
   if (isShrineBoss(enemy)) health *= GAME.event.bossHealth;
   return health;
 }
@@ -197,7 +197,7 @@ function enemyStateCard() {
       <label>Staggered ${dropdown("v.stagger", optionList(staggers, String(view.stagger)))}</label>
       <label>Hit from ${dropdown("v.side", optionList(sides, view.side))}</label>
       ${states.join("")}
-      ${onHavoc() ? "" : viewSwitch("blessed", "Blessed by Nurgle (glowing)")}
+      ${isPicked("maelstrom", "blessing") ? viewSwitch("blessed", "Blessed by Nurgle (glowing)") : ""}
       ${canBeWeakBoss(enemy) ? viewSwitch("weakBoss", "Spawned as a specialist (40% health)") : ""}
       ${canBeRotten(enemy) ? viewSwitch("rotten", "Rotten Armour") : ""}
       ${canBeShrineBoss(enemy) ? viewSwitch("shrineBoss", "Shrine boss (+50% health, shrugs off huge hits)") : ""}
