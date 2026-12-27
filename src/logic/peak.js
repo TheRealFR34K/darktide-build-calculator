@@ -188,6 +188,9 @@ function damageAt(weapon, attack, rival, upgrades, switched) {
     burn: isOn("flamer_assault") || isOn("warp_fire"),
     enemyHealth: rival.health,
     freeKills: Math.max(0, ...upgrades.map(upgrade => upgrade.freeKills)),
+    // For hits the game moves: pushes, shouts and flames always land on the body, a force sword's fling on the head.
+    onBody: { armour: rival.armour },
+    onHead: { armour: rival.headArmour ?? rival.armour },
   };
   const mass =
     rival.mass * (stats.consumed_hit_mass_modifier ?? 1) * (stats.consumed_hit_mass_modifier_on_weakspot_hit ?? 1);
@@ -292,7 +295,7 @@ function openWithThrow(weapon, combo, rival) {
   const opener = {
     action: name,
     profile: action.p[0],
-    critChance: action.cc || 0,
+    critChance: critOf(action),
     windup: 0,
     time: action.tt / action.ts,
   };
@@ -390,7 +393,7 @@ function openWithRiposte(weapon, combo) {
     isRiposte: true,
     action: name,
     profile: riposte.p[0],
-    critChance: riposte.cc || 0,
+    critChance: critOf(riposte),
     windup: 0,
     time: timeUntilNext(riposte, "start_attack"),
   };
@@ -540,7 +543,7 @@ function gunMelee(weapon) {
     return {
       label: readableName(name),
       kind: "hit",
-      swings: [{ action: name, profile: action.p[0], critChance: action.cc || 0, windup: held, time }],
+      swings: [{ action: name, profile: action.p[0], critChance: critOf(action), windup: held, time }],
     };
   });
 }

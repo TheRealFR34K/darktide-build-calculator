@@ -35,7 +35,11 @@ function cardDamageRows(hand) {
     if (!profile) return [label, whole(line.v), "–"];
 
     const isGunshot = GUNSHOT_KINDS.has(profile.l) || profile.l === "hit";
-    const hit = { ranged: weapon.slot === "ranged" && isGunshot, explosion: isBlast(profile.l) };
+    const hit = {
+      ranged: weapon.slot === "ranged" && isGunshot,
+      explosion: isBlast(profile.l),
+      attackType: OWN_ATTACK_TYPE[weapon.acts[line.a].k],
+    };
     const bare = hitDamage(profile, 1, UNARMOURED, {}, hit);
 
     // Perks against unarmoured enemies don't belong on a number that's about any enemy.
@@ -138,7 +142,7 @@ function addHeat(weapon, add, facts) {
     ["action_shoot", "quick"],
     ["action_shoot_charged", "fully charged"],
   ]) {
-    const swing = { action, critChance: weapon.acts[action].cc || 0 };
+    const swing = { action, critChance: critOf(weapon.acts[action]) };
     add(`<b>Shots to overheat</b>, ${which}`, stats => shotsBeforeVenting(weapon, swing, stats));
   }
   const burn = fullVentBurn(weapon.vents);

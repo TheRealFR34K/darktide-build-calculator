@@ -2,8 +2,8 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<!-- Blocks this page from loading or sending anything over the internet. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:">
+<!-- Blocks this page from loading or sending anything over the internet, except the visit counter (website only, see the end of the page). -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: https://fr34k-calc.goatcounter.com">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>FR34K's Darktide Build Calculator</title>
 <meta name="description" content="Free build planner and damage calculator for Warhammer 40,000: Darktide. Plan talents, weapons, blessings, perks and curios, see your damage on any enemy up to Havoc 40, and compare every weapon.">
@@ -796,7 +796,7 @@ option.flagged.bug {
 <body>
 <header id="top"></header>
 <main id="main"></main>
-<footer>Fan-made and unofficial, not affiliated with Fatshark or Games Workshop. This page is one file that runs only in your browser: it is blocked from contacting the internet, installs nothing, and collects nothing. Saved builds stay in your own browser. Numbers come from the public Darktide source code dump.<br>
+<footer>Fan-made and unofficial, not affiliated with Fatshark or Games Workshop. This page is one file that runs only in your browser and installs nothing. The website counts visits with GoatCounter (no cookies, nothing personal: just that the page was opened). The downloaded file never contacts the internet. Saved builds stay in your own browser. Numbers come from the public Darktide source code dump.<br>
 For Darktide bugs, weapon comparisons, melee combos and patch notes checked against the code, see <a href="https://cogmaxxing.github.io/" target="_blank" rel="noopener">Cogmaxxing</a> by Keet (work in progress).</footer>
 <script>
 "use strict";
@@ -1957,13 +1957,20 @@ function hitDamage(profile, targetIndex, armour, stats, hit = {}) {
   const onEnemy = stats.onEnemy || {};
   const tags = hit.tags || [];
 
+  // hit.attackType is set when the game gives an attack its own type: "push" (push_attack.lua:93), "none" for a weapon's
+  // shout or blast (action_weapon_shout.lua:209 reads attack_type from the action, and none of them set it) and "ranged" for
+  // a force sword's fling (action_damage_target.lua:160). Melee bonuses only apply to attack type melee (damage_calculation.lua:259).
+  const type = hit.attackType;
+  const ranged = type ? type === "ranged" : !!hit.ranged;
+  const explosion = type ? false : !!hit.explosion;
   const attack = {
-    ranged: !!hit.ranged,
-    melee: !hit.ranged && !hit.explosion && !hit.tick,
+    ranged,
+    explosion,
+    melee: !type && !ranged && !explosion && !hit.tick,
     firstTarget: targetIndex === 1,
     special: !!profile.sp,
     warp: asList(profile.sb).includes("warp_damage"),
-    countsAsRanged: !!hit.ranged || !!profile.car,
+    countsAsRanged: ranged || !!profile.car,
   };
   attack.heavy = attack.melee && profile.st === "heavy";
 
@@ -2005,7 +2012,7 @@ function hitDamage(profile, targetIndex, armour, stats, hit = {}) {
   const armourStat = ARMOUR_IDS[armour] + "_damage";
   const hitzone = ignoresHitzone(profile, tags) ? 1 : (hit.hitzone ?? 1);
   damage *= hitzone * multiplier(stats, armourStat) * multiplier(onEnemy, armourStat);
-  if (hit.deflects && (hit.ranged || hit.explosion)) damage *= 1 - hit.deflects;
+  if (hit.deflects && (attack.ranged || attack.explosion)) damage *= 1 - hit.deflects;
   return hit.brackets ? softenBigHit(damage, hit.maxHealth, hit.brackets) : damage;
 }
 
@@ -2194,6 +2201,34 @@ function finesseMultiplier(stats, attack, hit) {
 const GUNSHOT_KINDS = new Set(["shot", "special shell", "special shot", "beam", "flame", "lightning", "throw"]);
 const isBlast = kind => /blast/.test(kind || "");
 
+// Where the game makes a hit land and whether it can crit, whatever you aim at.
+// Pushes and shouts always hit the torso and never crit (push_attack.lua:92, action_weapon_shout.lua:188).
+// Lightning hits the centre of mass and flames pick no hit zone, so neither finds a weakspot (chain_lightning.lua:501,
+// flamer_action.lua:30). A force sword's fling picks the head, or another weakspot, and never crits (action_damage_target.lua:126-160).
+const BODY_ONLY = new Set(["push", "weapon_shout", "flamer_gas", "flamer_gas_burst", "chain_lightning"]);
+const HEAD_ONLY = new Set(["damage_target"]);
+const NO_CRITS = new Set(["push", "weapon_shout", "damage_target"]);
+const NEVER_CRITS = -1;
+// The attack type the game gives these kinds instead of melee or ranged (see hitDamage).
+const OWN_ATTACK_TYPE = { push: "push", weapon_shout: "none", damage_target: "ranged" };
+const critOf = action => (NO_CRITS.has(action.k) ? NEVER_CRITS : action.cc || 0);
+
+// hit.onBody and hit.onHead say what a body or head hit would be (armour, hitzone), for when the game moves the hit.
+function aimedHit(weapon, actionName, hit, armour) {
+  const kind = weapon.acts[actionName]?.k;
+  if (OWN_ATTACK_TYPE[kind] && !hit.attackType) hit = { ...hit, attackType: OWN_ATTACK_TYPE[kind] };
+  if (BODY_ONLY.has(kind) && hit.weakspot) {
+    const body = hit.onBody || {};
+    return { hit: { ...hit, weakspot: false, hitzone: body.hitzone ?? hit.hitzone }, armour: body.armour ?? armour };
+  }
+  if (HEAD_ONLY.has(kind) && !hit.weakspot) {
+    const head = hit.onHead || {};
+    const weakspot = head.weakspot ?? true;
+    return { hit: { ...hit, weakspot, hitzone: head.hitzone ?? hit.hitzone }, armour: head.armour ?? armour };
+  }
+  return { hit, armour };
+}
+
 // Anything longer than this is a placeholder in the game data, not a real duration.
 const MAX_REAL_DURATION = 50;
 const realDuration = seconds => seconds && seconds < MAX_REAL_DURATION;
@@ -2365,7 +2400,7 @@ function comboSteps(weapon, plainInput, isSpecialOn, ending = "") {
       windup: released,
       time: released + inGameSteps(chainTime / attack.ts),
       profiles: attack.p,
-      critChance: attack.cc || 0,
+      critChance: critOf(attack),
     });
     windup = nextWindup;
   }
@@ -2387,7 +2422,11 @@ function firstWindup(actions, input) {
 
 // The game calls these "special activation". The shield's flash only staggers, the mace's blast burns.
 function attackName(name, action) {
-  if (action.k === "weapon_shout") return action.p[0].t[0].a.some(Boolean) ? `Blast ${name.at(-1)}` : "Shield flash";
+  if (action.k === "weapon_shout") {
+    if (!action.p[0].t[0].a.some(Boolean)) return "Shield flash";
+    const number = name.match(/_(\d+)$/);
+    return number ? `Blast ${number[1]}` : name.includes("pushfollow") ? "Push follow-up blast" : "Blast";
+  }
   return readableName(name);
 }
 
@@ -2410,7 +2449,7 @@ function singleAttacks(weapon) {
       }
       const count = profile.cnt ? ` ×${profile.cnt}` : "";
       attacks.push({
-        label: attackName(name, action) + (["hit", "shot", "throw"].includes(kind) ? "" : ` · ${kind}${count}`),
+        label: attackName(name, action) + (["hit", "shot", "throw", "push"].includes(kind) ? "" : ` · ${kind}${count}`),
         kind,
         isSingle: true,
         ranged: GUNSHOT_KINDS.has(kind),
@@ -2420,7 +2459,7 @@ function singleAttacks(weapon) {
             action: name,
             profile,
             blast: profiles.find(other => other.l === kind + " blast"),
-            critChance: action.cc || 0,
+            critChance: critOf(action),
             time: shotTime(weapon, name, kind),
             charge: chargeBefore(weapon, name)?.cd,
           },
@@ -2454,7 +2493,7 @@ function beamAttack(weapon, name, profile) {
         action: name,
         profile,
         hits,
-        critChance: beam.cc || 0,
+        critChance: critOf(beam),
         time: charge.cd + beam.tt + acts[BEAM_WINDDOWN].tt,
         charge: charge.cd,
       },
@@ -2539,6 +2578,7 @@ function chargedShotTime(actions, action, charge, name) {
 const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
 
 function critChance(stats, weapon, attackCrit = 0) {
+  if (attackCrit === NEVER_CRITS) return 0;
   const slotCrit = stats[weapon.slot + "_critical_strike_chance"] || 0;
   return clamp(currentClass().base.crit + (stats.critical_strike_chance || 0) + slotCrit + attackCrit, 0, 1);
 }
@@ -2616,13 +2656,14 @@ function damageWithReloads(weapon, attack, stats, perSecond) {
 
 // Damage from one swing or shot, and any time spent sawing. Attack speed doesn't change how long sawing takes.
 function swingResult(weapon, attack, swing, stats, armour, hit = {}, crowd = 1, enemyMass = 1) {
+  ({ hit, armour } = aimedHit(weapon, swing.action, hit, armour));
   const { profile, critChance: attackCrit, hits = 1, sparks } = swing;
   const { lightning } = weapon.acts[swing.action];
   const cleave = enemiesHit(profile, stats, enemyMass, weapon);
   let targets = isBlast(attack.kind) ? crowd : Math.min(crowd, cleave);
   if (lightning) targets = Math.min(crowd, 1 + lightning.jumps);
   const chance = critChance(stats, weapon, attackCrit);
-  const crit = hit.critShare ?? (attack.kind === "beam" ? beamCritShare(chance) : chance);
+  const crit = attackCrit === NEVER_CRITS ? 0 : (hit.critShare ?? (attack.kind === "beam" ? beamCritShare(chance) : chance));
 
   const most = hit.enemyHealth || Infinity; // damage past this is wasted
   const details = { ...hit, ranged: swing.isThrown || attack.ranged, explosion: attack.explosion };
@@ -2646,7 +2687,7 @@ function swingResult(weapon, attack, swing, stats, armour, hit = {}, crowd = 1, 
   }
 
   if (explodesInEnemy(swing, stats, armour, enemyMass, weapon)) {
-    const blastHit = { ...hit, ranged: false, explosion: true, weakspot: false, crit: false };
+    const blastHit = { ...hit, attackType: undefined, ranged: false, explosion: true, weakspot: false, crit: false };
     const blast = hitDamage(swing.blast, 1, armour, stats, { ...blastHit, hitzone: hit.blastHitzone ?? 1 });
     // A maul's blast hits everyone around the first enemy.
     damage += Math.min(blast, most) * (swing.blast.l === POWER_BLAST ? crowd : 1);
@@ -3002,7 +3043,7 @@ function comboStep(weapon, state, input) {
       profile: powersUp ? null : (isPowered && pick("powered")) || action.p[0],
       ...stoppingHit(action, isPowered),
       isPush: action.k === "push",
-      critChance: action.cc || 0,
+      critChance: critOf(action),
     },
     state: {
       windup: followUp(action, "start_attack", staysPowered)?.[0] || startingWindup(acts, staysPowered),
@@ -3042,18 +3083,20 @@ function playCombo(weapon, steps, { enemy, health, armour, stats, hitOn, stagger
 
     if (step.profile) {
       const level = isStaggeredAt(balance, at) ? Math.min(staggerLevel(balance.kind), 3) : 0;
-      const hit = { ...hitOn, stagger: level };
+      // Pushes always land on the body, whatever you aim at.
+      const aimed = aimedHit(weapon, step.name, { ...hitOn, stagger: level }, armour);
+      const { hit } = aimed;
       const cleave = enemiesHit(step.profile, stats, enemyMass(enemy), weapon);
       const isStopped = step.stop && (cleave === 1 || stopsSwing(step, bodyArmour(enemy), enemy.tg));
       const landed = isStopped ? step.stop : step.profile;
       const chance = critChance(stats, weapon, step.critChance);
       damage =
-        (1 - chance) * hitDamage(landed, 1, armour, stats, hit) +
-        chance * hitDamage(landed, 1, armour, stats, { ...hit, crit: true });
+        (1 - chance) * hitDamage(landed, 1, aimed.armour, stats, hit) +
+        chance * hitDamage(landed, 1, aimed.armour, stats, { ...hit, crit: true });
       if (landed.sg?.kind && canStagger(enemy)) {
         const wasUntil = Math.max(balance.until, at);
         const kind = step.isPush ? "push" : "melee";
-        const attack = { profile: landed, enemy, armour: bodyArmour(enemy), stats, hit: { ...staggerHit, kind } };
+        const attack = { profile: landed, enemy, armour: bodyArmour(enemy), stats, hit: { ...staggerHit, kind, weakspot: hit.weakspot } };
         stagger = hitBalance(balance, at, attack);
         if (stagger.worked) staggered += Math.max(0, balance.until - wasUntil);
       }
@@ -3451,6 +3494,9 @@ function damageAt(weapon, attack, rival, upgrades, switched) {
     burn: isOn("flamer_assault") || isOn("warp_fire"),
     enemyHealth: rival.health,
     freeKills: Math.max(0, ...upgrades.map(upgrade => upgrade.freeKills)),
+    // For hits the game moves: pushes, shouts and flames always land on the body, a force sword's fling on the head.
+    onBody: { armour: rival.armour },
+    onHead: { armour: rival.headArmour ?? rival.armour },
   };
   const mass =
     rival.mass * (stats.consumed_hit_mass_modifier ?? 1) * (stats.consumed_hit_mass_modifier_on_weakspot_hit ?? 1);
@@ -3555,7 +3601,7 @@ function openWithThrow(weapon, combo, rival) {
   const opener = {
     action: name,
     profile: action.p[0],
-    critChance: action.cc || 0,
+    critChance: critOf(action),
     windup: 0,
     time: action.tt / action.ts,
   };
@@ -3653,7 +3699,7 @@ function openWithRiposte(weapon, combo) {
     isRiposte: true,
     action: name,
     profile: riposte.p[0],
-    critChance: riposte.cc || 0,
+    critChance: critOf(riposte),
     windup: 0,
     time: timeUntilNext(riposte, "start_attack"),
   };
@@ -3803,7 +3849,7 @@ function gunMelee(weapon) {
     return {
       label: readableName(name),
       kind: "hit",
-      swings: [{ action: name, profile: action.p[0], critChance: action.cc || 0, windup: held, time }],
+      swings: [{ action: name, profile: action.p[0], critChance: critOf(action), windup: held, time }],
     };
   });
 }
@@ -6235,7 +6281,11 @@ function cardDamageRows(hand) {
     if (!profile) return [label, whole(line.v), "–"];
 
     const isGunshot = GUNSHOT_KINDS.has(profile.l) || profile.l === "hit";
-    const hit = { ranged: weapon.slot === "ranged" && isGunshot, explosion: isBlast(profile.l) };
+    const hit = {
+      ranged: weapon.slot === "ranged" && isGunshot,
+      explosion: isBlast(profile.l),
+      attackType: OWN_ATTACK_TYPE[weapon.acts[line.a].k],
+    };
     const bare = hitDamage(profile, 1, UNARMOURED, {}, hit);
 
     // Perks against unarmoured enemies don't belong on a number that's about any enemy.
@@ -6338,7 +6388,7 @@ function addHeat(weapon, add, facts) {
     ["action_shoot", "quick"],
     ["action_shoot_charged", "fully charged"],
   ]) {
-    const swing = { action, critChance: weapon.acts[action].cc || 0 };
+    const swing = { action, critChance: critOf(weapon.acts[action]) };
     add(`<b>Shots to overheat</b>, ${which}`, stats => shotsBeforeVenting(weapon, swing, stats));
   }
   const burn = fullVentBurn(weapon.vents);
@@ -6784,7 +6834,9 @@ function damageCard(weapon, { enemy, isHead, armour, health, mass }) {
     ? abilityMoments().map(moment => ({ ...moment, stats: statsAgainstEnemy(weapon.slot, true, moment) }))
     : [];
   const opening = moments.find(moment => moment.first)?.stats;
-  const attacks = attacksOf(weapon).filter(attack => attack.kind !== "push");
+  // Pushes only show as single hits: nobody pushes for damage per second.
+  const allAttacks = attacksOf(weapon);
+  const attacks = allAttacks.filter(attack => attack.kind !== "push");
   const fromBehind = weapon.slot === "melee" ? "back" : "flank";
 
   const hitOn = attack => ({
@@ -6802,6 +6854,8 @@ function damageCard(weapon, { enemy, isHead, armour, health, mass }) {
     ranged: attack.ranged,
     explosion: attack.explosion,
     ...markEffectsOnHits(enemy),
+    onBody: { armour: armourAt(enemy, false), hitzone: hitzoneMultiplier(enemy, false, attack) },
+    onHead: { armour: armourAt(enemy, true), hitzone: hitzoneMultiplier(enemy, true, attack), weakspot: !!enemy.hw },
   });
 
   const bodyArmour = ARMOUR_IDS.indexOf(enemy.a); // bleed and burn work on the body
@@ -6830,13 +6884,15 @@ function damageCard(weapon, { enemy, isHead, armour, health, mass }) {
 
   const isStaff = Object.values(weapon.acts).some(action => action.peril);
   const reloadColumn = weapon.vents ? "With reloads and venting" : isStaff ? "With quelling" : "With reloads";
-  const singleHitRows = attacks
+  const singleHitRows = allAttacks
     .filter(attack => attack.isSingle && canHappenOn(attack, armour))
     .map(attack => {
       const { profile, hits = 1, target = 1, roll = 1, critChance: attackCrit } = attack.swings[0];
-      const canCrit = hits === 1 && attackCrit !== -1; // whole beams mix both, and sparks never crit
+      const canCrit = hits === 1 && attackCrit !== NEVER_CRITS; // whole beams mix both; sparks, pushes, shouts and flings never crit
+      // Some hits land somewhere else than you aim: pushes and flames on the body, a force sword's fling on the head.
+      const aimed = aimedHit(weapon, attack.swings[0].action, hitOn(attack), armour);
       const hitWith = (stats, crit) =>
-        roll * hitDamage(profile, target, armour, stats, { ...hitOn(attack), elec: view.states.elec || !!stats.electrocutes, crit });
+        roll * hitDamage(profile, target, aimed.armour, stats, { ...aimed.hit, elec: view.states.elec || !!stats.electrocutes, crit });
       const damageOf = crit => hitWith(switched, crit);
       const openingHit = opening && hits * hitWith(opening, canCrit && critChance(opening, weapon, attackCrit) >= 1);
       const damage = damageOf(false);
@@ -7293,7 +7349,9 @@ function staggerCard(weapon, enemy) {
   const rowsFor = attacks =>
     attacks.map(attack => {
       const { profile, target = 1 } = attack.swings[0];
-      const hit = { ...staggerSituation(enemy), kind: staggerKind(weapon, attack) };
+      // Pushes, shouts and flames land on the body, a force sword's fling on the head.
+      const aimed = { ...staggerSituation(enemy), onHead: { weakspot: !!enemy.hw } };
+      const hit = { ...aimedHit(weapon, attack.swings[0].action, aimed, 0).hit, kind: staggerKind(weapon, attack) };
       const landed = { profile, target, enemy, armour: bodyArmour(enemy), stats, hit };
       const pellets = profile.pel || 1;
       const result = staggerOfShot(landed, pellets);
@@ -7360,6 +7418,8 @@ function comboCard(weapon, enemy) {
       weakspotType: enemy.hw,
       hitzone: hitzoneMultiplier(enemy, isHead, {}),
       ...markEffectsOnHits(enemy),
+      onBody: { armour: armourAt(enemy, false), hitzone: hitzoneMultiplier(enemy, false, {}) },
+      onHead: { armour: armourAt(enemy, true), hitzone: hitzoneMultiplier(enemy, true, {}), weakspot: !!enemy.hw },
     },
   });
 
@@ -8062,6 +8122,13 @@ document.addEventListener(
 
 draw();
 
+</script>
+<script>
+/* Visit counter: only on the website, never in a downloaded copy. One request, no cookies, nothing personal. */
+if (location.hostname === "therealfr34k.github.io") {
+  new Image().src = "https://fr34k-calc.goatcounter.com/count?p=" + encodeURIComponent(location.pathname) +
+    "&r=" + encodeURIComponent(document.referrer) + "&rnd=" + Math.random().toString(36).slice(2);
+}
 </script>
 </body>
 </html>

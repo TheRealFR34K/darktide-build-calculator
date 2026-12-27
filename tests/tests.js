@@ -20,6 +20,8 @@ function runTests(damageCases, { skipKnownNumbers = false } = {}) {
   testUptime(check);
   testBuildScores(check);
   testBugTags(check);
+  testHitPlacement(check);
+  testAttackTypes(check);
   testQuelling(check);
   testAgainstCogmaxxing(check);
   testTreeLayout(check);
@@ -1301,4 +1303,89 @@ function testBuildScores(check) {
   for (const talent of Object.keys(TALENT_SHARES)) check(known.has(talent), `Build scores: no talent called ${talent}`);
   build = before;
   applyDumpStats();
+}
+
+// Where the game puts a hit, whatever you aim at: pushes and shouts on the torso with no crit (push_attack.lua:92,
+// action_weapon_shout.lua:188), lightning and flames never on a weakspot (chain_lightning.lua:501, flamer_action.lua:30),
+// a force sword's fling always on the head and never a crit (action_damage_target.lua:126-160).
+function testHitPlacement(check) {
+  useBuild("psyker", { diff: DIFFICULTIES.at(-1).id });
+  const stats = totalStats(null, true);
+  const allCrits = { ...stats, critical_strike_chance: 2 };
+  const onHead = { versusEnemy: true, weakspot: true, onBody: { armour: FLAK } };
+  const onBody = { versusEnemy: true, weakspot: false, onHead: { armour: FLAK } };
+  const seen = { body: 0, head: 0, noCrit: 0, plain: 0 };
+  for (const weapon of Object.values(baseWeapons)) {
+    for (const attack of attacksOf(weapon)) {
+      for (const swing of [...(attack.leadIn || []), ...attack.swings]) {
+        const kind = weapon.acts[swing.action]?.k;
+        const damage = (hit, armour, withStats = stats) => swingResult(weapon, attack, swing, withStats, armour, hit).damage;
+        const name = `${weapon.id} ${swing.action}`;
+        if (BODY_ONLY.has(kind)) {
+          seen.body++;
+          check(damage(onHead, CARAPACE) === damage({ ...onHead, weakspot: false }, FLAK), `Hits: ${name} hit a weakspot`);
+        }
+        if (HEAD_ONLY.has(kind)) {
+          seen.head++;
+          check(damage(onBody, CARAPACE) === damage({ ...onBody, weakspot: true }, FLAK), `Hits: ${name} missed the head`);
+        }
+        if (NO_CRITS.has(kind)) {
+          seen.noCrit++;
+          check(swing.critChance === NEVER_CRITS && critChance(allCrits, weapon, swing.critChance) === 0, `Hits: ${name} can crit`);
+          check(damage(onBody, FLAK, allCrits) === damage(onBody, FLAK), `Hits: ${name} did more with crits`);
+        }
+        if (kind === "sweep" && seen.plain < 50) {
+          seen.plain++;
+          // A normal swing still goes where you aim, or the checks above prove nothing.
+          const head = damage({ versusEnemy: true, weakspot: true }, FLAK);
+          check(head >= damage({ versusEnemy: true, weakspot: false }, FLAK), `Hits: ${name} did less on the head`);
+        }
+      }
+    }
+  }
+  check(seen.body >= 10 && seen.head >= 5 && seen.noCrit >= 10, `Hits: only checked ${JSON.stringify(seen)}`);
+  // Lightning and flames can still crit when the attack does.
+  const staff = Object.values(baseWeapons).find(weapon => weapon.acts.action_shoot_charged?.k === "chain_lightning");
+  const zap = attacksOf(staff).find(attack => attack.label === "Charged zap");
+  check(critChance(stats, staff, zap.swings[0].critChance) > 0, "Hits: the lightning staff can't crit");
+}
+
+// Pushes and weapon blasts aren't melee in the game, so melee bonuses don't touch them; a force sword's fling counts as ranged.
+function testAttackTypes(check) {
+  useBuild("zealot", { diff: DIFFICULTIES.at(-1).id });
+  const stats = totalStats(null, true);
+  const meleeHeavy = { ...stats, melee_damage: 3, melee_power_level_modifier: 3, melee_damage_bonus: 500 };
+  const rangedHeavy = { ...stats, ranged_damage: 3, ranged_power_level_modifier: 3 };
+  const hit = { versusEnemy: true, weakspot: false };
+  const seen = { push: 0, none: 0, ranged: 0, melee: 0 };
+  for (const weapon of Object.values(baseWeapons)) {
+    for (const attack of attacksOf(weapon)) {
+      const swing = attack.swings[0];
+      const kind = weapon.acts[swing.action]?.k;
+      const damage = withStats => swingResult(weapon, attack, swing, withStats, FLAK, hit).damage;
+      const name = `${weapon.id} ${swing.action}`;
+      const type = OWN_ATTACK_TYPE[kind];
+      if (type === "push" || type === "none") {
+        seen[type]++;
+        check(damage(meleeHeavy) === damage(stats), `Attack types: melee bonuses raised ${name}`);
+      }
+      if (kind === "sweep" && seen.melee < 30 && damage(stats) > 0) {
+        seen.melee++;
+        check(damage(meleeHeavy) > damage(stats), `Attack types: melee bonuses missed ${name}`);
+      }
+    }
+  }
+  check(seen.push >= 20 && seen.none >= 3 && seen.melee >= 20, `Attack types: only checked ${JSON.stringify(seen)}`);
+  // The fling deals 0 in the game data, so check the rule on a plain profile.
+  const sword = Object.values(baseWeapons).find(weapon => weapon.acts.action_fling_target);
+  const profile = Object.values(sword.acts).find(action => action.k === "sweep").p[0];
+  const asFling = withStats => hitDamage(profile, 1, FLAK, withStats, { ...hit, attackType: "ranged" });
+  check(asFling(rangedHeavy) > asFling(stats), "Attack types: a fling missed ranged bonuses");
+  check(asFling(meleeHeavy) === asFling(stats), "Attack types: a fling took melee bonuses");
+  // Names: every weapon blast has a real name.
+  for (const weapon of Object.values(baseWeapons)) {
+    for (const attack of attacksOf(weapon)) check(!/^Blast [a-z]/.test(attack.label), `Names: ${weapon.id} has "${attack.label}"`);
+  }
+  const arcMaul = baseWeapons.powermaul_p3_m1 || Object.values(baseWeapons).find(weapon => weapon.acts.action_pushfollow_special?.k === "weapon_shout");
+  check(attacksOf(arcMaul).some(attack => attack.label.startsWith("Push follow-up blast")), "Names: the Arc Maul's push follow-up blast is missing");
 }

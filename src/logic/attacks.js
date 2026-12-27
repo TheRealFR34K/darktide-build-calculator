@@ -4,6 +4,34 @@
 const GUNSHOT_KINDS = new Set(["shot", "special shell", "special shot", "beam", "flame", "lightning", "throw"]);
 const isBlast = kind => /blast/.test(kind || "");
 
+// Where the game makes a hit land and whether it can crit, whatever you aim at.
+// Pushes and shouts always hit the torso and never crit (push_attack.lua:92, action_weapon_shout.lua:188).
+// Lightning hits the centre of mass and flames pick no hit zone, so neither finds a weakspot (chain_lightning.lua:501,
+// flamer_action.lua:30). A force sword's fling picks the head, or another weakspot, and never crits (action_damage_target.lua:126-160).
+const BODY_ONLY = new Set(["push", "weapon_shout", "flamer_gas", "flamer_gas_burst", "chain_lightning"]);
+const HEAD_ONLY = new Set(["damage_target"]);
+const NO_CRITS = new Set(["push", "weapon_shout", "damage_target"]);
+const NEVER_CRITS = -1;
+// The attack type the game gives these kinds instead of melee or ranged (see hitDamage).
+const OWN_ATTACK_TYPE = { push: "push", weapon_shout: "none", damage_target: "ranged" };
+const critOf = action => (NO_CRITS.has(action.k) ? NEVER_CRITS : action.cc || 0);
+
+// hit.onBody and hit.onHead say what a body or head hit would be (armour, hitzone), for when the game moves the hit.
+function aimedHit(weapon, actionName, hit, armour) {
+  const kind = weapon.acts[actionName]?.k;
+  if (OWN_ATTACK_TYPE[kind] && !hit.attackType) hit = { ...hit, attackType: OWN_ATTACK_TYPE[kind] };
+  if (BODY_ONLY.has(kind) && hit.weakspot) {
+    const body = hit.onBody || {};
+    return { hit: { ...hit, weakspot: false, hitzone: body.hitzone ?? hit.hitzone }, armour: body.armour ?? armour };
+  }
+  if (HEAD_ONLY.has(kind) && !hit.weakspot) {
+    const head = hit.onHead || {};
+    const weakspot = head.weakspot ?? true;
+    return { hit: { ...hit, weakspot, hitzone: head.hitzone ?? hit.hitzone }, armour: head.armour ?? armour };
+  }
+  return { hit, armour };
+}
+
 // Anything longer than this is a placeholder in the game data, not a real duration.
 const MAX_REAL_DURATION = 50;
 const realDuration = seconds => seconds && seconds < MAX_REAL_DURATION;
@@ -175,7 +203,7 @@ function comboSteps(weapon, plainInput, isSpecialOn, ending = "") {
       windup: released,
       time: released + inGameSteps(chainTime / attack.ts),
       profiles: attack.p,
-      critChance: attack.cc || 0,
+      critChance: critOf(attack),
     });
     windup = nextWindup;
   }
@@ -197,7 +225,11 @@ function firstWindup(actions, input) {
 
 // The game calls these "special activation". The shield's flash only staggers, the mace's blast burns.
 function attackName(name, action) {
-  if (action.k === "weapon_shout") return action.p[0].t[0].a.some(Boolean) ? `Blast ${name.at(-1)}` : "Shield flash";
+  if (action.k === "weapon_shout") {
+    if (!action.p[0].t[0].a.some(Boolean)) return "Shield flash";
+    const number = name.match(/_(\d+)$/);
+    return number ? `Blast ${number[1]}` : name.includes("pushfollow") ? "Push follow-up blast" : "Blast";
+  }
   return readableName(name);
 }
 
@@ -220,7 +252,7 @@ function singleAttacks(weapon) {
       }
       const count = profile.cnt ? ` ×${profile.cnt}` : "";
       attacks.push({
-        label: attackName(name, action) + (["hit", "shot", "throw"].includes(kind) ? "" : ` · ${kind}${count}`),
+        label: attackName(name, action) + (["hit", "shot", "throw", "push"].includes(kind) ? "" : ` · ${kind}${count}`),
         kind,
         isSingle: true,
         ranged: GUNSHOT_KINDS.has(kind),
@@ -230,7 +262,7 @@ function singleAttacks(weapon) {
             action: name,
             profile,
             blast: profiles.find(other => other.l === kind + " blast"),
-            critChance: action.cc || 0,
+            critChance: critOf(action),
             time: shotTime(weapon, name, kind),
             charge: chargeBefore(weapon, name)?.cd,
           },
@@ -264,7 +296,7 @@ function beamAttack(weapon, name, profile) {
         action: name,
         profile,
         hits,
-        critChance: beam.cc || 0,
+        critChance: critOf(beam),
         time: charge.cd + beam.tt + acts[BEAM_WINDDOWN].tt,
         charge: charge.cd,
       },
@@ -349,6 +381,7 @@ function chargedShotTime(actions, action, charge, name) {
 const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
 
 function critChance(stats, weapon, attackCrit = 0) {
+  if (attackCrit === NEVER_CRITS) return 0;
   const slotCrit = stats[weapon.slot + "_critical_strike_chance"] || 0;
   return clamp(currentClass().base.crit + (stats.critical_strike_chance || 0) + slotCrit + attackCrit, 0, 1);
 }
@@ -426,13 +459,14 @@ function damageWithReloads(weapon, attack, stats, perSecond) {
 
 // Damage from one swing or shot, and any time spent sawing. Attack speed doesn't change how long sawing takes.
 function swingResult(weapon, attack, swing, stats, armour, hit = {}, crowd = 1, enemyMass = 1) {
+  ({ hit, armour } = aimedHit(weapon, swing.action, hit, armour));
   const { profile, critChance: attackCrit, hits = 1, sparks } = swing;
   const { lightning } = weapon.acts[swing.action];
   const cleave = enemiesHit(profile, stats, enemyMass, weapon);
   let targets = isBlast(attack.kind) ? crowd : Math.min(crowd, cleave);
   if (lightning) targets = Math.min(crowd, 1 + lightning.jumps);
   const chance = critChance(stats, weapon, attackCrit);
-  const crit = hit.critShare ?? (attack.kind === "beam" ? beamCritShare(chance) : chance);
+  const crit = attackCrit === NEVER_CRITS ? 0 : (hit.critShare ?? (attack.kind === "beam" ? beamCritShare(chance) : chance));
 
   const most = hit.enemyHealth || Infinity; // damage past this is wasted
   const details = { ...hit, ranged: swing.isThrown || attack.ranged, explosion: attack.explosion };
@@ -456,7 +490,7 @@ function swingResult(weapon, attack, swing, stats, armour, hit = {}, crowd = 1, 
   }
 
   if (explodesInEnemy(swing, stats, armour, enemyMass, weapon)) {
-    const blastHit = { ...hit, ranged: false, explosion: true, weakspot: false, crit: false };
+    const blastHit = { ...hit, attackType: undefined, ranged: false, explosion: true, weakspot: false, crit: false };
     const blast = hitDamage(swing.blast, 1, armour, stats, { ...blastHit, hitzone: hit.blastHitzone ?? 1 });
     // A maul's blast hits everyone around the first enemy.
     damage += Math.min(blast, most) * (swing.blast.l === POWER_BLAST ? crowd : 1);

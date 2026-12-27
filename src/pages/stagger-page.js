@@ -88,7 +88,9 @@ function staggerCard(weapon, enemy) {
   const rowsFor = attacks =>
     attacks.map(attack => {
       const { profile, target = 1 } = attack.swings[0];
-      const hit = { ...staggerSituation(enemy), kind: staggerKind(weapon, attack) };
+      // Pushes, shouts and flames land on the body, a force sword's fling on the head.
+      const aimed = { ...staggerSituation(enemy), onHead: { weakspot: !!enemy.hw } };
+      const hit = { ...aimedHit(weapon, attack.swings[0].action, aimed, 0).hit, kind: staggerKind(weapon, attack) };
       const landed = { profile, target, enemy, armour: bodyArmour(enemy), stats, hit };
       const pellets = profile.pel || 1;
       const result = staggerOfShot(landed, pellets);
@@ -155,6 +157,8 @@ function comboCard(weapon, enemy) {
       weakspotType: enemy.hw,
       hitzone: hitzoneMultiplier(enemy, isHead, {}),
       ...markEffectsOnHits(enemy),
+      onBody: { armour: armourAt(enemy, false), hitzone: hitzoneMultiplier(enemy, false, {}) },
+      onHead: { armour: armourAt(enemy, true), hitzone: hitzoneMultiplier(enemy, true, {}), weakspot: !!enemy.hw },
     },
   });
 

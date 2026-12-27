@@ -45,13 +45,20 @@ function hitDamage(profile, targetIndex, armour, stats, hit = {}) {
   const onEnemy = stats.onEnemy || {};
   const tags = hit.tags || [];
 
+  // hit.attackType is set when the game gives an attack its own type: "push" (push_attack.lua:93), "none" for a weapon's
+  // shout or blast (action_weapon_shout.lua:209 reads attack_type from the action, and none of them set it) and "ranged" for
+  // a force sword's fling (action_damage_target.lua:160). Melee bonuses only apply to attack type melee (damage_calculation.lua:259).
+  const type = hit.attackType;
+  const ranged = type ? type === "ranged" : !!hit.ranged;
+  const explosion = type ? false : !!hit.explosion;
   const attack = {
-    ranged: !!hit.ranged,
-    melee: !hit.ranged && !hit.explosion && !hit.tick,
+    ranged,
+    explosion,
+    melee: !type && !ranged && !explosion && !hit.tick,
     firstTarget: targetIndex === 1,
     special: !!profile.sp,
     warp: asList(profile.sb).includes("warp_damage"),
-    countsAsRanged: !!hit.ranged || !!profile.car,
+    countsAsRanged: ranged || !!profile.car,
   };
   attack.heavy = attack.melee && profile.st === "heavy";
 
@@ -93,7 +100,7 @@ function hitDamage(profile, targetIndex, armour, stats, hit = {}) {
   const armourStat = ARMOUR_IDS[armour] + "_damage";
   const hitzone = ignoresHitzone(profile, tags) ? 1 : (hit.hitzone ?? 1);
   damage *= hitzone * multiplier(stats, armourStat) * multiplier(onEnemy, armourStat);
-  if (hit.deflects && (hit.ranged || hit.explosion)) damage *= 1 - hit.deflects;
+  if (hit.deflects && (attack.ranged || attack.explosion)) damage *= 1 - hit.deflects;
   return hit.brackets ? softenBigHit(damage, hit.maxHealth, hit.brackets) : damage;
 }
 

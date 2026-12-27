@@ -100,7 +100,7 @@ function comboStep(weapon, state, input) {
       profile: powersUp ? null : (isPowered && pick("powered")) || action.p[0],
       ...stoppingHit(action, isPowered),
       isPush: action.k === "push",
-      critChance: action.cc || 0,
+      critChance: critOf(action),
     },
     state: {
       windup: followUp(action, "start_attack", staysPowered)?.[0] || startingWindup(acts, staysPowered),
@@ -140,18 +140,20 @@ function playCombo(weapon, steps, { enemy, health, armour, stats, hitOn, stagger
 
     if (step.profile) {
       const level = isStaggeredAt(balance, at) ? Math.min(staggerLevel(balance.kind), 3) : 0;
-      const hit = { ...hitOn, stagger: level };
+      // Pushes always land on the body, whatever you aim at.
+      const aimed = aimedHit(weapon, step.name, { ...hitOn, stagger: level }, armour);
+      const { hit } = aimed;
       const cleave = enemiesHit(step.profile, stats, enemyMass(enemy), weapon);
       const isStopped = step.stop && (cleave === 1 || stopsSwing(step, bodyArmour(enemy), enemy.tg));
       const landed = isStopped ? step.stop : step.profile;
       const chance = critChance(stats, weapon, step.critChance);
       damage =
-        (1 - chance) * hitDamage(landed, 1, armour, stats, hit) +
-        chance * hitDamage(landed, 1, armour, stats, { ...hit, crit: true });
+        (1 - chance) * hitDamage(landed, 1, aimed.armour, stats, hit) +
+        chance * hitDamage(landed, 1, aimed.armour, stats, { ...hit, crit: true });
       if (landed.sg?.kind && canStagger(enemy)) {
         const wasUntil = Math.max(balance.until, at);
         const kind = step.isPush ? "push" : "melee";
-        const attack = { profile: landed, enemy, armour: bodyArmour(enemy), stats, hit: { ...staggerHit, kind } };
+        const attack = { profile: landed, enemy, armour: bodyArmour(enemy), stats, hit: { ...staggerHit, kind, weakspot: hit.weakspot } };
         stagger = hitBalance(balance, at, attack);
         if (stagger.worked) staggered += Math.max(0, balance.until - wasUntil);
       }

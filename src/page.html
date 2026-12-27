@@ -2,8 +2,8 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<!-- Blocks this page from loading or sending anything over the internet. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:">
+<!-- Blocks this page from loading or sending anything over the internet, except the visit counter (website only, see the end of the page). -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: https://fr34k-calc.goatcounter.com">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>FR34K's Darktide Build Calculator</title>
 <meta name="description" content="Free build planner and damage calculator for Warhammer 40,000: Darktide. Plan talents, weapons, blessings, perks and curios, see your damage on any enemy up to Havoc 40, and compare every weapon.">
@@ -24,12 +24,19 @@
 <body>
 <header id="top"></header>
 <main id="main"></main>
-<footer>Fan-made and unofficial, not affiliated with Fatshark or Games Workshop. This page is one file that runs only in your browser: it is blocked from contacting the internet, installs nothing, and collects nothing. Saved builds stay in your own browser. Numbers come from the public Darktide source code dump.<br>
+<footer>Fan-made and unofficial, not affiliated with Fatshark or Games Workshop. This page is one file that runs only in your browser and installs nothing. The website counts visits with GoatCounter (no cookies, nothing personal: just that the page was opened). The downloaded file never contacts the internet. Saved builds stay in your own browser. Numbers come from the public Darktide source code dump.<br>
 For Darktide bugs, weapon comparisons, melee combos and patch notes checked against the code, see <a href="https://cogmaxxing.github.io/" target="_blank" rel="noopener">Cogmaxxing</a> by Keet (work in progress).</footer>
 <script>
 "use strict";
 const GAME = {{data}};
 {{scripts}}
+</script>
+<script>
+/* Visit counter: only on the website, never in a downloaded copy. One request, no cookies, nothing personal. */
+if (location.hostname === "therealfr34k.github.io") {
+  new Image().src = "https://fr34k-calc.goatcounter.com/count?p=" + encodeURIComponent(location.pathname) +
+    "&r=" + encodeURIComponent(document.referrer) + "&rnd=" + Math.random().toString(36).slice(2);
+}
 </script>
 </body>
 </html>

@@ -13,7 +13,9 @@ const fakeDocument = { querySelector: fakeElement, addEventListener() {} };
 
 const sandbox = vm.createContext({ console, structuredClone, atob, escape, document: fakeDocument, localStorage: {} });
 const page = read("index.html");
-const script = page.slice(page.indexOf("<script>") + "<script>".length, page.lastIndexOf("</script>"));
+// The calculator is the first <script>; the visit counter after it needs a real browser.
+const start = page.indexOf("<script>") + "<script>".length;
+const script = page.slice(start, page.indexOf("</script>", start));
 vm.runInContext(script, sandbox, { filename: "index.html" });
 vm.runInContext(read("tests/tests.js"), sandbox, { filename: "tests/tests.js" });
 

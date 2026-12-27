@@ -262,7 +262,9 @@ function damageCard(weapon, { enemy, isHead, armour, health, mass }) {
     ? abilityMoments().map(moment => ({ ...moment, stats: statsAgainstEnemy(weapon.slot, true, moment) }))
     : [];
   const opening = moments.find(moment => moment.first)?.stats;
-  const attacks = attacksOf(weapon).filter(attack => attack.kind !== "push");
+  // Pushes only show as single hits: nobody pushes for damage per second.
+  const allAttacks = attacksOf(weapon);
+  const attacks = allAttacks.filter(attack => attack.kind !== "push");
   const fromBehind = weapon.slot === "melee" ? "back" : "flank";
 
   const hitOn = attack => ({
@@ -280,6 +282,8 @@ function damageCard(weapon, { enemy, isHead, armour, health, mass }) {
     ranged: attack.ranged,
     explosion: attack.explosion,
     ...markEffectsOnHits(enemy),
+    onBody: { armour: armourAt(enemy, false), hitzone: hitzoneMultiplier(enemy, false, attack) },
+    onHead: { armour: armourAt(enemy, true), hitzone: hitzoneMultiplier(enemy, true, attack), weakspot: !!enemy.hw },
   });
 
   const bodyArmour = ARMOUR_IDS.indexOf(enemy.a); // bleed and burn work on the body
@@ -308,13 +312,15 @@ function damageCard(weapon, { enemy, isHead, armour, health, mass }) {
 
   const isStaff = Object.values(weapon.acts).some(action => action.peril);
   const reloadColumn = weapon.vents ? "With reloads and venting" : isStaff ? "With quelling" : "With reloads";
-  const singleHitRows = attacks
+  const singleHitRows = allAttacks
     .filter(attack => attack.isSingle && canHappenOn(attack, armour))
     .map(attack => {
       const { profile, hits = 1, target = 1, roll = 1, critChance: attackCrit } = attack.swings[0];
-      const canCrit = hits === 1 && attackCrit !== -1; // whole beams mix both, and sparks never crit
+      const canCrit = hits === 1 && attackCrit !== NEVER_CRITS; // whole beams mix both; sparks, pushes, shouts and flings never crit
+      // Some hits land somewhere else than you aim: pushes and flames on the body, a force sword's fling on the head.
+      const aimed = aimedHit(weapon, attack.swings[0].action, hitOn(attack), armour);
       const hitWith = (stats, crit) =>
-        roll * hitDamage(profile, target, armour, stats, { ...hitOn(attack), elec: view.states.elec || !!stats.electrocutes, crit });
+        roll * hitDamage(profile, target, aimed.armour, stats, { ...aimed.hit, elec: view.states.elec || !!stats.electrocutes, crit });
       const damageOf = crit => hitWith(switched, crit);
       const openingHit = opening && hits * hitWith(opening, canCrit && critChance(opening, weapon, attackCrit) >= 1);
       const damage = damageOf(false);
