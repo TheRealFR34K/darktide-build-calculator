@@ -88,6 +88,24 @@ function blessingBug(blessing) {
   return `<p class="blessing-bug">${bugLabel(kind)} <small>Found by Keet. ${keetPageLink(KEET_WEAPONS_SECTION)}.</small></p>`;
 }
 
+// Each listed bug of a weapon: what the game code backs up, who found it, and Keet's card when there is one.
+function weaponBugNotes(weapon) {
+  return knownWeaponBugs(weapon)
+    .map(entry => {
+      const link = entry.card ? ` ${keetPageLink(entry.card, "Details on Keet's page")}.` : "";
+      return `<p class="blessing-bug">${bugLabel(entry.kind)} <small>${escapeHtml(entry.what)} Found by ${escapeHtml(entry.credit)}.${link}</small></p>`;
+    })
+    .join("");
+}
+
+// The little circle beside a weapon's name. The title says what's wrong when you rest on it.
+function weaponBugMark(weapon) {
+  const kind = knownWeaponBug(weapon);
+  if (!kind) return "";
+  const what = knownWeaponBugs(weapon).map(entry => entry.what).join(" ");
+  return ` <span class="bug-mark ${kind}" title="${escapeHtml(BUG_LABELS[kind] + ": " + what)}">!</span>`;
+}
+
 function hiddenDetails(item) {
   const lists = asList(item?.h)
     .map(effectFacts)

@@ -7,8 +7,9 @@ function weaponCard(hand) {
   const dumped = weapon.stats.find(stat => stat.k === build[hand].d);
   const isCharged = Object.values(weapon.acts).some(action => action.cd);
   return card(
-    escapeHtml(weaponName(weapon)),
-    table(["Damage", "In-game card", "With your build"], cardDamageRows(hand)) +
+    escapeHtml(weaponName(weapon)) + weaponBugMark(weapon),
+    weaponBugNotes(weapon) +
+      table(["Damage", "In-game card", "With your build"], cardDamageRows(hand)) +
       table(["", ""], weaponFacts(hand)) +
       note(`The first number matches the card in the game. The second adds your talents, blessings and perks that work on any
         enemy. Damage I deal has the rest. ${isCharged ? "Charged attacks are shown at full charge. " : ""}${

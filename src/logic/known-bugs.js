@@ -12,6 +12,7 @@ const BUGGED_TALENTS = [
   "dauntless_passive_sanctification_toughness_damage_taken",
   "dauntless_keystone_auto_chastise",
   "adamant_charge",
+  "cryptic_grenade_ability_arc_grenade", // first arcs read breed.breed_tags, which no enemy has, so Elites aren't preferred. Found by FR34K.
 ];
 
 const TEXT_IS_OFF = [
@@ -64,7 +65,6 @@ const TEXT_IS_OFF = [
   "ogryn_taunt_staggers_reduce_cooldown",
   "adamant_staggers_reduce_damage_taken",
   "adamant_execution_order_permastack",
-  "cryptic_grenade_ability_arc_grenade",
   "dauntless_passive_unkillable_revive",
   "dauntless_passive_double_tag_taunt",
   "dauntless_ability_prayer_bubble",
@@ -133,4 +133,105 @@ function knownBlessingBug(blessingId) {
 function knownBug(talentId) {
   if (BUGGED_TALENTS.includes(talentId)) return "bug";
   return TEXT_IS_OFF.includes(talentId) ? "text" : null;
+}
+
+// Weapons that don't do what the game shows, from Keet's page (or found by us and listed there). Only the ones whose code we
+// read ourselves are here. `ids` matches a whole family (dual_stubpistols_p1) or one mark (lasgun_p2_m2). `card` is the anchor
+// of Keet's card, or null until there is one.
+const BUGGED_WEAPONS = [
+  {
+    ids: ["dual_stubpistols_p1"],
+    kind: "bug",
+    what: "Unarmoured headshots and crits are weaker than intended: the game's damage table lists Unarmoured twice and keeps the lower value. Confirmed in game: 635 instead of 735 on a headshot.",
+    credit: "FR34K",
+    card: "dual-stub-pistols-weakspots-on-unarmoured",
+  },
+  {
+    ids: ["galvanic_rifle_p1"],
+    kind: "bug",
+    what: "Critical shots don't get their extra damage and stagger against armour: the bonus sits in a spot the game never reads. Confirmed in game.",
+    credit: "Keet",
+    card: "galvanic-rifle-the-critical-bonus-against-armor",
+  },
+  {
+    ids: ["meltagun_p1"],
+    kind: "bug",
+    what: "Stability changes nothing: none of its recoil or spread values are the kind the Stability bar can scale.",
+    credit: "Keet",
+    card: "meltagun-stability",
+  },
+  {
+    ids: ["meltagun_p1"],
+    kind: "bug",
+    what: "Climbing a ledge in the 0.2 s between pressing a braced shot and the shot leaves the gun stuck until you swap weapons.",
+    credit: "Keet",
+    card: "meltagun-braced-shot-cut-by-a-climb",
+  },
+  {
+    ids: ["combatsword_shield_p1"],
+    kind: "bug",
+    what: "The Weapon Special blocks melee attacks only, never bullets. The Shock Maul and Slab Shield specials block both.",
+    credit: "Keet",
+    card: "novitiate-blade-and-shield-bullets",
+  },
+  {
+    ids: ["transonic_sword_transonic_knife_p1"],
+    kind: "bug",
+    what: "With the special on, light attacks do less to Flak than intended: they ask the game for a damage value it doesn't have. Confirmed in game.",
+    credit: "Keet",
+    card: "paired-transonic-blades-flak-armour",
+  },
+  {
+    ids: ["chainsword_2h_p2"],
+    kind: "bug",
+    what: "Starting a sprint while charging the special stops the charge from building, losing up to +50% Strength.",
+    credit: "Keet",
+    card: "penitent-eviscerator-a-sprint-during-the-special-charge",
+  },
+  {
+    ids: ["shotgun_p1", "shotgun_p3", "shotgun_p4"],
+    kind: "bug",
+    what: "Hip shots don't follow the Stability and Mobility bars for spread: they keep the value of a bar at 50%. The difference is small.",
+    credit: "Keet",
+    card: "combat-huntsman-s-and-exterminator-shotguns-stability-and-mobility",
+  },
+  {
+    ids: ["lasgun_p2_m2", "lasgun_p2_m3"],
+    kind: "bug",
+    what: "Stability doesn't reduce sway while an aimed shot charges (on the Mk IIIa it does).",
+    credit: "Keet",
+    card: "helbore-lasgun-mk-v-and-mk-iv-stability",
+  },
+  {
+    ids: ["powersword_2h_p1", "powersword_p2"],
+    kind: "bug",
+    what: "A powered attack adds less Heat than the game's settings say: the per-attack Heat value is never used. This one works in your favour.",
+    credit: "Keet",
+    card: "relic-blade-and-power-falchion-heat-of-a-powered-attack",
+  },
+  {
+    ids: ["powermaul_p1", "powersword_2h_p1", "ogryn_powermaul_slabshield_p1"],
+    kind: "bug",
+    what: "During some Heavy windups (on the Relic Blade, the one started while sprinting), Weapon Special does nothing and restarts the Heavy's timer. Confirmed in game on a Shock Maul.",
+    credit: "Keet",
+    card: "shock-mauls-relic-blades-and-slab-shields-weapon-special-during-a-heavy-attack",
+  },
+  {
+    ids: ["shotgun_p1_m1"],
+    kind: "bug",
+    what: "The special shell's headshots on Unarmoured are weaker than intended for the first three enemies hit: the bonus sits where the game doesn't read it. Confirmed in game.",
+    credit: "Keet",
+    card: "zarona-mk-vi-combat-shotgun-the-special-shell-and-weakspots",
+  },
+];
+
+// Every listed bug of a weapon, by its mark or its family.
+const knownWeaponBugs = weapon =>
+  weapon ? BUGGED_WEAPONS.filter(entry => entry.ids.includes(weapon.id) || entry.ids.includes(weapon.fam)) : [];
+
+// "bug", "text" or null: red wins.
+function knownWeaponBug(weapon) {
+  const kinds = knownWeaponBugs(weapon).map(entry => entry.kind);
+  if (kinds.includes("bug")) return "bug";
+  return kinds.includes("text") ? "text" : null;
 }

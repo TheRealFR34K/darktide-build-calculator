@@ -20,6 +20,7 @@ function runTests(damageCases, { skipKnownNumbers = false } = {}) {
   testUptime(check);
   testBuildScores(check);
   testBugTags(check);
+  testWeaponBugs(check);
   testHitPlacement(check);
   testAttackTypes(check);
   testQuelling(check);
@@ -1262,6 +1263,46 @@ function testBugTags(check) {
   function currentTalents(key) {
     return [...GAME.classes[key].nodes, ...GAME.classes[key].built];
   }
+}
+
+// Weapon bug marks: every entry names real weapons, says who found it, links its card, and shows where it should. No numbers change.
+function testWeaponBugs(check) {
+  const before = structuredClone(build);
+  for (const entry of BUGGED_WEAPONS) {
+    for (const id of entry.ids) {
+      check(GAME.weapons.some(weapon => weapon.id === id || weapon.fam === id), `Weapon bugs: no weapon called ${id}`);
+    }
+    check(["bug", "text"].includes(entry.kind), `Weapon bugs: ${entry.ids[0]} has no kind`);
+    check(entry.credit && entry.what, `Weapon bugs: ${entry.ids[0]} has no credit or text`);
+    check(!/\b(correct|wrong)\b/i.test(entry.what), `Weapon bugs: ${entry.ids[0]} says correct or wrong`);
+  }
+  const stubs = GAME.weapons.find(weapon => weapon.fam === "dual_stubpistols_p1");
+  check(knownWeaponBug(stubs) === "bug", "Weapon bugs: the Dual Stub Pistols aren't marked");
+  const notes = weaponBugNotes(stubs);
+  check(notes.includes("Found by FR34K") && notes.includes("635 instead of 735"), "Weapon bugs: the Dual Stubs note is missing its credit or numbers");
+  check(notes.includes("bugs.html#dual-stub-pistols-weakspots-on-unarmoured"), "Weapon bugs: the Dual Stubs note doesn't link Keet's card");
+  check(weaponBugMark(stubs).includes("bug-mark bug"), "Weapon bugs: no red circle beside the Dual Stubs");
+  const noCard = weaponBugNotes({ id: "x", fam: "x" });
+  check(noCard === "", "Weapon bugs: a weapon with no listed bug got a note");
+  const zarona = GAME.weapons.find(weapon => weapon.id === "shotgun_p1_m1");
+  const agripinaa = GAME.weapons.find(weapon => weapon.id === "shotgun_p1_m2");
+  check(knownWeaponBugs(zarona).length === knownWeaponBugs(agripinaa).length + 1, "Weapon bugs: the Zarona's special shell should only mark the Mk VI");
+  const helboreIIIa = GAME.weapons.find(weapon => weapon.id === "lasgun_p2_m1");
+  check(knownWeaponBug(helboreIIIa) === null, "Weapon bugs: the Helbore Mk IIIa has no listed bug");
+  check(knownWeaponBug(GAME.weapons.find(weapon => weapon.fam === "chainsword_2h_p1")) === null, "Weapon bugs: only the Penitent Eviscerator is listed, not the Heavy");
+
+  build = emptyBuild("broker");
+  build.r.id = stubs.id;
+  applyDumpStats();
+  const list = `<select>${GAME.weapons.filter(weapon => weapon.slot === "ranged").map(weapon => weaponOption(weapon, stubs.id)).join("")}</select>`;
+  check(/class="flagged bug"[^>]*>[^<]*Dual Stub/.test(list), "Weapon bugs: the weapon list doesn't mark the Dual Stubs");
+  check(weaponBugNotes(equipped("r")).includes("Found by FR34K"), "Weapon bugs: the Build tab doesn't show the Dual Stubs note");
+  check(cheatSheetRowName(stubs).includes("bug-mark bug"), "Weapon bugs: the cheat sheet row doesn't mark the Dual Stubs");
+  const cardHtml = weaponCard("r");
+  check(cardHtml.includes("bug-mark bug") && cardHtml.includes("635 instead of 735"), "Weapon bugs: the weapon card doesn't show the mark");
+  const damageBefore = JSON.stringify(cardDamageRows("r"));
+  check(damageBefore === JSON.stringify(cardDamageRows("r")), "Weapon bugs: damage rows changed");
+  build = before;
 }
 
 // The Build tab's scores use the build. The cheat sheet's never do.

@@ -36,11 +36,17 @@ function weaponPicker(hand) {
   const groups = families.map(family => {
     const marks = options.filter(choice => choice.family === family);
     return `<optgroup label="${escapeHtml(family)}">
-      ${marks.map(mark => option(mark.id, weaponName(mark), chosen.id)).join("")}
+      ${marks.map(mark => weaponOption(mark, chosen.id)).join("")}
     </optgroup>`;
   });
-  const picker = dropdown(hand + ".id", option("", "Pick a weapon", chosen.id) + groups.join(""));
-  return card(slot === "melee" ? "Melee" : "Ranged", picker + (weapon ? weaponOptions(hand, weapon) : ""));
+  const picker = `<select class="weapon-select" data-field="${hand}.id">
+      <button><selectedcontent></selectedcontent></button>
+      ${option("", "Pick a weapon", chosen.id)}${groups.join("")}
+    </select>`;
+  return card(
+    slot === "melee" ? "Melee" : "Ranged",
+    picker + (weapon ? weaponBugNotes(weapon) + weaponOptions(hand, weapon) : ""),
+  );
 }
 
 function weaponOptions(hand, weapon) {
@@ -91,6 +97,13 @@ function dumpStatPicker(hand, weapon) {
     ? weapon.stats.map(stat => `${escapeHtml(stat.n)} ${stat.k === dumped ? "<b>60</b>" : "80"}`).join(", ")
     : "Nothing picked yet, so this counts all five stats at 80. No real roll does that.";
   return `<label>Dump stat${dropdown(hand + ".d", options)}</label>${note(summary)}`;
+}
+
+// Same as a blessing: a circle for weapons with a listed bug.
+function weaponOption(weapon, chosen) {
+  const kind = knownWeaponBug(weapon);
+  if (!kind) return option(weapon.id, weaponName(weapon), chosen);
+  return `<option value="${escapeHtml(weapon.id)}" class="flagged ${kind}"${weapon.id === chosen ? " selected" : ""}>${escapeHtml(weaponName(weapon))} <span class="bug-mark ${kind}">!</span></option>`;
 }
 
 // Newer browsers draw the circle inside the list. Older ones keep only the text, so there the whole line gets the colour.

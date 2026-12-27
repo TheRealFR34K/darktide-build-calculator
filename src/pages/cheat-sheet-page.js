@@ -100,7 +100,7 @@ function cheatSheetPage() {
     .filter(weapon => isFavourite(weapon) || matches(weapon));
 
   const rows = weapons.map(weapon => [
-    `${starButton(weapon, isFavourite(weapon))}<b>${escapeHtml(weapon.family)}</b><br>${escapeHtml(`${weapon.pattern || ""} ${weapon.mark || ""}`)}`,
+    `${starButton(weapon, isFavourite(weapon))}${cheatSheetRowName(weapon)}`,
     ...RATING_NAMES.map(name => scoreBadge(rating(weapon).score[name], peakText(rating(weapon).peaks[name]))),
     weapon.dodge ? whole(Math.floor(weapon.dodge[0] + 1e-6)) : "–",
     rating(weapon).burst ? whole(rating(weapon).burst) : "–",
@@ -179,3 +179,7 @@ const perkList = (title, kind) => `
       .map(perk => `<div>${gameText(perk.ds)}${hiddenDetails(perk)}</div>`)
       .join("")}
   </details>`;
+
+// A weapon's name in its cheat sheet row, with a circle if it has a listed bug.
+const cheatSheetRowName = weapon =>
+  `<b>${escapeHtml(weapon.family)}</b><br>${escapeHtml(`${weapon.pattern || ""} ${weapon.mark || ""}`)}${weaponBugMark(weapon)}`;

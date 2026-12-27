@@ -633,22 +633,22 @@ option.flagged.bug {
   color: #ff8a75;
 }
 @supports (appearance: base-select) {
-  .blessing-select,
-  .blessing-select::picker(select) {
+  :is(.blessing-select, .weapon-select),
+  :is(.blessing-select, .weapon-select)::picker(select) {
     appearance: base-select;
   }
-  .blessing-select::picker(select) {
+  :is(.blessing-select, .weapon-select)::picker(select) {
     padding: 0;
     color: var(--text);
     background: var(--field);
     border: 1px solid var(--accent);
     border-radius: 5px;
   }
-  .blessing-select {
+  :is(.blessing-select, .weapon-select) {
     align-items: center;
     padding: 5px 12px;
   }
-  .blessing-select::picker-icon {
+  :is(.blessing-select, .weapon-select)::picker-icon {
     content: "";
     width: 6px;
     height: 6px;
@@ -658,19 +658,19 @@ option.flagged.bug {
     border-width: 0 2px 2px 0;
     transform: rotate(45deg);
   }
-  .blessing-select option {
+  :is(.blessing-select, .weapon-select) option {
     padding: 4px 12px;
   }
-  .blessing-select option.flagged {
+  :is(.blessing-select, .weapon-select) option.flagged {
     color: inherit;
   }
-  .blessing-select option::checkmark {
+  :is(.blessing-select, .weapon-select) option::checkmark {
     display: none;
   }
-  .blessing-select option:is(:hover, :focus-visible) {
+  :is(.blessing-select, .weapon-select) option:is(:hover, :focus-visible) {
     background: var(--line);
   }
-  .blessing-select option:checked {
+  :is(.blessing-select, .weapon-select) option:checked {
     font-weight: 700;
   }
 }
