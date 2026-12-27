@@ -6919,7 +6919,8 @@ function weaponCard(hand) {
       table(["Damage", "In-game card", "With your build"], cardDamageRows(hand)) +
       table(["", ""], weaponFacts(hand)) +
       note(`The first number matches the card in the game. The second adds your talents, blessings and perks that work on any
-        enemy. Damage I deal has the rest. ${isCharged ? "Charged attacks are shown at full charge. " : ""}${
+        enemy. Bonuses that come and go in a fight (stacking damage, Strength on a charge and so on) only show here once
+        you switch them on under <b>Your buffs</b> below. Damage I deal has the rest. ${isCharged ? "Charged attacks are shown at full charge. " : ""}${
           dumped ? `Counted with ${escapeHtml(dumped.n)} at 60.` : "No dump stat picked, so all five stats count as 80."
         }`),
   );
