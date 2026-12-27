@@ -389,7 +389,7 @@ def read_modes(game, in_play):
     known = stats_the_calculator_reads()
     mortis = game.ask("mode_mortis")
     for buff in mortis["buffs"]:
-        for kind in ("fx", "sw", "lerp"):
+        for kind in ("fx", "sw", "lerp", "sub"):
             mark_counted(buff.get(kind), known)
         buff["d"] = re.sub(r"\{#[^}]*\}", "", buff.get("d") or "")  # colour tags
     source = Path(game.source) / "scripts"

@@ -85,9 +85,18 @@ function upgradeOf(option) {
 
 function readUpgrade(option) {
   const text = gameText(option.ds).replace(/<[^>]*>/g, "");
-  const buffs = [...option.b];
-  // Skullcrusher puts this on the enemy, 4 stacks a hit and 8 at most.
-  if (/Stack\(s\) of \+10% Damage if already Staggered/i.test(text)) {
+  const isBlessing = !option.t;
+  // Brittleness a blessing puts on the enemy (Thunderous, Can Opener...) and Limbsplitter's "first attack" bonus come from
+  // the data. They have their own rules below, so they are taken out of the plain buffs.
+  const own = asList(option.b);
+  const brittle = isBlessing ? own.filter(buff => buff.tb && buff.s === "rending_multiplier") : [];
+  const first = isBlessing ? own.find(buff => buff.cd) : null;
+  const buffs = own.filter(buff => !brittle.includes(buff) && buff !== first);
+  // Older data had no stats for Skullcrusher, so it was read from its text: 4 stacks a hit, 8 at most.
+  if (
+    !buffs.some(buff => buff.s === "damage_vs_staggered") &&
+    /Stack\(s\) of \+10% Damage if already Staggered/i.test(text)
+  ) {
     buffs.push({ s: "damage_vs_staggered", v: 0.1, m: 8, k: "stack", tb: true, ty: "additive_multiplier" });
   }
   const effects = asList(option.h);
@@ -104,12 +113,14 @@ function readUpgrade(option) {
     text,
     trigger,
     buffs,
-    brittleness: brittlenessFrom(text),
+    brittleness: brittle.length ? Math.max(...brittle.map(buff => buff.v * (buff.m || 1))) : brittlenessFrom(text),
     ticks: ticksFrom(text),
     // Brutal Momentum and Deathblow: headshot kills use up no cleave, for the first three each swing.
     freeKills: /Weakspot Kills also ignore/i.test(text) ? 3 : 0,
     // Limbsplitter: a bonus for one attack every few seconds.
-    firstAttack: firstAttack && { power: firstAttack[1] / 100, every: Number(firstAttack[2]) },
+    firstAttack: first
+      ? { power: first.v, every: first.cd }
+      : firstAttack && { power: firstAttack[1] / 100, every: Number(firstAttack[2]) },
   };
 }
 

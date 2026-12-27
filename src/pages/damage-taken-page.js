@@ -19,6 +19,8 @@ function attackOptions(enemyName) {
     .sort((a, b) => b.d - a.d);
 }
 
+const enemyIdsNamed = name => [...new Set((attacksByEnemy()[name] || []).map(attack => attack.b))];
+
 function attackLabel(attack) {
   if (attack.hz) return "Standing in it";
   return readableName(attack.l) + (attack.ty === "ranged" ? " (gun)" : "");
@@ -33,6 +35,7 @@ function damageTakenPage() {
 
   return `
     ${attackControls(attack, options)}
+    ${enemyBugNotes(enemyIdsNamed(view.attacker), "taken")}
     <div class="grid">
       ${outcomeCard(player, attack, result)}
       ${card("Hit by hit", table(["#", "Time", "Damage before toughness", "Toughness left", "Health left"], result.rows))}
@@ -94,18 +97,17 @@ function attackControls(attack, options) {
   ];
 
   return `<div class="bar">
-    <label>Enemy ${dropdown(
+    <label>Enemy ${enemyPicker(
       "v.attacker",
-      optionList(
-        names.map(name => [name, name]),
-        chosenAttacker(),
-      ),
+      names.map(name => [name, name, enemyIdsNamed(name)]),
+      chosenAttacker(),
+      "taken",
     )}</label>
     <label>Attack ${dropdown("v.attack", optionList(attacks, attackKey(attack)))}</label>
     <label>Count by ${dropdown("v.countBy", optionList(countModes, view.countBy))}</label>
     ${view.countBy === "hits" ? numberInput("Hits", "hits", 'min="1" max="500"') : bySeconds}
     <label>You're ${dropdown("v.movement", optionList(movements, view.movement))}</label>
-    ${isPicked("maelstrom", "blessing") && attack.ty === "ranged" ? viewSwitch("blessedAttacker", "Blessed by Nurgle") : ""}
+    ${onHavoc() || attack.ty !== "ranged" ? "" : deadSwitch("Blessed by Nurgle", "nurgleBlessing")}
     ${onEventMission() ? viewSwitch("recklessAttacker", "Near an Aura of Recklessness") : ""}
     ${numberInput("Toughness at start", "startToughness", 'min="0" max="100"', "%")}
   </div>`;
@@ -120,7 +122,8 @@ function outcomeCard(player, attack, { downedBy, condition, hitCount }) {
       <i style="width:${clamp((100 * left) / max, 0, 100)}%"></i>
       <span>${name} ${whole(left)} / ${whole(max)}</span>
     </div>`;
-  const corruption = attack.perm ? ` ${percent(attack.perm)} of the health it takes turns into corruption.` : "";
+  const share = corruptionShare(attack);
+  const corruption = share ? ` ${percent(share)} of the health it takes turns into corruption.` : "";
 
   return card(
     title,
@@ -130,6 +133,15 @@ function outcomeCard(player, attack, { downedBy, condition, hitCount }) {
         `On ${escapeHtml(currentDifficulty().n)}, with your buff switches as set on the Build tab.${blockAdvice(attack)}${corruption}`,
       ),
   );
+}
+
+// The part of health damage that turns into corruption (_calculate_health_damage_player in damage_taken_calculation.lua):
+// the attack's own share, plus Havoc's melee corruption on the enemy, times your corruption resistance.
+function corruptionShare(attack) {
+  const stats = totalStats(null, true);
+  const havoc = onHavoc() && attack.ty === "melee" ? currentDifficulty().en_melee_permanent_damage_ratio || 0 : 0;
+  const ratio = clamp((attack.perm || 0) + havoc * (1 - (stats.permanent_damage_converter_resistance || 0)), 0, 1);
+  return ratio * Math.max(0, stats.corruption_taken_multiplier ?? 1);
 }
 
 function blockAdvice(attack) {

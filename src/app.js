@@ -23,7 +23,6 @@ const view = {
   states: {},
   abilityActive: false,
   debuffs: {},
-  blessed: false,
   weakBoss: false,
   rotten: false,
   shrineBoss: false,
@@ -33,7 +32,6 @@ const view = {
 
   // Enemy stagger
   midAttack: false,
-  tougherStagger: false,
   showExtraStagger: false,
   combo: ["light", "light", "heavy"],
 
@@ -46,7 +44,6 @@ const view = {
   accuracy: 100,
   movement: "stand",
   startToughness: 100,
-  blessedAttacker: false,
   recklessAttacker: false,
 
   // Toughness: how often each source happens
@@ -337,7 +334,10 @@ function pasteCode() {
   if (!code) return;
   let worked = false;
   try {
-    worked = loadBuild(readBuildCode(code));
+    // A code has no difficulty in it, so the one you're on stays.
+    const pasted = readBuildCode(code);
+    if (pasted) pasted.diff = build.diff;
+    worked = loadBuild(pasted);
   } catch {
     // Not a build code at all.
   }

@@ -96,6 +96,52 @@ function mode_havoc(circumstance_ids)
   return out
 end
 
+-- The lines of a function's own source, read back from its file.
+local FILE_LINES = {}
+local function function_text(f)
+  local info = debug.getinfo(f, "S")
+  local path = info and info.source and info.source:match("^@(.+)$")
+  if not path then
+    return ""
+  end
+  if not FILE_LINES[path] then
+    local lines, file = {}, io.open(SRC .. path .. ".lua", "rb")
+    if file then
+      for line in file:read("*a"):gmatch("([^\n]*)\n?") do
+        lines[#lines + 1] = line
+      end
+      file:close()
+    end
+    FILE_LINES[path] = lines
+  end
+  local out = {}
+  for i = info.linedefined, info.lastlinedefined do
+    out[#out + 1] = FILE_LINES[path][i]
+  end
+  return table.concat(out, "\n")
+end
+
+-- Many bonuses hand out a second buff when something happens ("..._effect", "melee kills grant ranged damage").
+-- Their functions name it, so read them and follow every buff they add, one level down.
+-- A buff added through the hit enemy's buff extension lands on the enemy (tb).
+local function added_buffs(template)
+  local out = {}
+  for _, value in pairs(template) do
+    if type(value) == "function" then
+      local text = function_text(value)
+      for id in text:gmatch('add_[%w_]*buff[%w_]*%([^%)\n]-"([%w_]+)"') do
+        if BUFFS[id] then
+          -- Given to whoever was hit: an enemy, or an ally (those don't count for your own build).
+          local to_enemy = text:find("hit_unit") or text:find("attacked_unit") or text:find("target_unit")
+          local to_ally = text:find("ally_unit")
+          out[id] = { tb = to_enemy and not to_ally or nil, ally = to_ally and true or nil }
+        end
+      end
+    end
+  end
+  return out
+end
+
 -- Every Mortis Trials bonus a player can be offered, with what it changes.
 function mode_mortis()
   local ALLOWED = require("scripts/managers/mission_buffs/mission_buffs_allowed_buffs")
@@ -160,6 +206,30 @@ function mode_mortis()
       -- Only on while something is true, or for a while after something happens.
       entry.sw = effects(template.conditional_stat_buffs) or effects(template.proc_stat_buffs)
       entry.lerp = lerped(template.lerped_stat_buffs)
+      -- The buffs it hands out. Each is only up for a while or under a condition, so they go under "going right now".
+      -- One that stacks up (several kills, say) builds from nothing to its full stacks.
+      -- One shared through coherency counts once: one stack per player who has the bonus.
+      local sub = {}
+      for sub_id, how in pairs(added_buffs(template)) do
+        local t = BUFFS[sub_id]
+        -- An enemy debuff's stacks come from several players, so one player's counts once.
+        local stacks = (not t.coherency_id and not how.tb and t.max_stacks or 1)
+        local list = how.ally and {} or effects(t.stat_buffs) or effects(t.conditional_stat_buffs) or effects(t.proc_stat_buffs) or {}
+        for _, e in ipairs(list) do
+          e.sub = sub_id
+          e.tb = how.tb or nil
+          if stacks > 1 then
+            e.v = e.v * stacks
+            e.from = 0
+            e.stk = stacks
+          end
+          sub[#sub + 1] = e
+        end
+      end
+      table.sort(sub, function(a, b)
+        return a.sub .. a.s < b.sub .. b.s
+      end)
+      entry.sub = #sub > 0 and sub or nil
       buffs[#buffs + 1] = entry
     end
   end

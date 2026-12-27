@@ -9,7 +9,6 @@ function missionSources() {
     });
   return [
     [currentDifficulty().n, addHavocPenalties],
-    ["Maelstrom", addMaelstromBonuses],
     ["Event", addEventBonuses],
   ].map(([name, addTo]) => {
     const stats = {};

@@ -397,11 +397,15 @@ function secondsPerSwing({ time, charge = 0 }, stats) {
 const attackSpeed = (stats, weapon) => 1 + bonus(stats, "attack_speed") + bonus(stats, weapon.slot + "_attack_speed");
 
 // How many enemies one swing or shot goes through. Tougher enemies use up more of its cleave.
+// Strength raises cleave too: the game scales the cleave power level by the Strength stats before it turns it into hit
+// mass (damage_profile.lua:40, power_level.lua:87-89), and hit mass grows in step with power (damage_profile.lua:92-94).
+// It passes no weakspot and no target there, so weakspot Strength and the "vs aggroed" kinds don't count.
 function enemiesHit(profile, stats, enemyMass, weapon) {
-  const slotStat =
-    weapon.slot === "melee" ? "max_melee_hit_mass_attack_modifier" : "ranged_max_hit_mass_attack_modifier";
+  const melee = weapon.slot === "melee";
+  const slotStat = melee ? "max_melee_hit_mass_attack_modifier" : "ranged_max_hit_mass_attack_modifier";
   const cleave = 1 + bonus(stats, "max_hit_mass_attack_modifier") + bonus(stats, slotStat);
-  return Math.max(1, Math.ceil(((profile.hm || 0.1) * cleave) / enemyMass - 1e-6));
+  const strength = powerMultiplier(stats, { melee, ranged: !melee, heavy: melee && profile.st === "heavy" }, {});
+  return Math.max(1, Math.ceil(((profile.hm || 0.1) * strength * cleave) / enemyMass - 1e-6));
 }
 
 // Whether a shot's own explosion goes off in the enemy it hits.

@@ -14,7 +14,8 @@ Build planner and damage calculator for Warhammer 40,000: Darktide, for every cl
 - A cheat sheet that scores every weapon 1 to 10 against each armour type on Havoc 40, counting bonuses only as often as they'd really run, with the build that gets it there
 - The same scores for your own build, with your perks, blessings, curios and talents
 - Bleed, burn, grenades, full Meltagun beams, Plasma Gun heat, and damage per second with reloads, venting and quelling counted
-- Maelstrom and Havoc modifiers, Blight Marks, and the live event
+- Maelstrom, Havoc, Mortis Trials and Expedition tabs: tick the modifiers your mission has and every number follows, known bugs included
+- Blight Marks and the live event
 - What enemies do to you, on any difficulty or Havoc rank
 - What each class gets for free, before any talents
 - Toughness, stamina, ability recharge, revive speed and more

@@ -57,13 +57,19 @@ const keetLink = () => keetPageLink(KEET_SECTIONS[build.cls]);
 function buggedBox() {
   const flagged = [...builtInTalents(), ...takenTalents()].filter(talent => knownBug(talent.t));
   if (!flagged.length) return "";
-  const list = flagged.map(talent => `<li>${gameText(talent.n)} ${bugTag(talent.t)}</li>`).join("");
+  const list = flagged.map(talent => `<li>${gameText(talent.n)} ${bugTag(talent.t)}${talentNoteText(talent.t)}</li>`).join("");
   return `<section class="bugged">
     <h3>Not working as described in your build</h3>
     <ul>${list}</ul>
     <p>Found by Keet. ${keetLink()}. We checked these in the game's code, not in the game.</p>
   </section>`;
 }
+
+// The game-wide bugs that touch this talent, each with a link to its own card.
+const talentNoteText = talentId =>
+  talentNotes(talentId)
+    .map(entry => `<br><small>${bugLabel(entry.kind)} ${escapeHtml(entry.what)} ${keetPageLink(entry.card, "Details on Keet's page")}.</small>`)
+    .join("");
 
 // What the box above the tree shows. The Sister picks two Acts of Faith in place of a blitz and an ability.
 const LOADOUT_SLOTS = [
@@ -149,7 +155,8 @@ function showTalentDetails(nodeId, isStimm) {
   box.innerHTML = `
     <b>${gameText(node.n)}</b> <small>${escapeHtml(readableName(node.ty || ""))}</small> ${bugTag(node.t)}<br>
     ${gameText(node.ds)}
-    ${knownBug(node.t) ? `<br><small>Found by Keet. ${keetLink()}.</small>` : ""}
+    ${knownClassBug(node.t) ? `<br><small>Found by Keet. ${keetLink()}.</small>` : ""}
+    ${talentNoteText(node.t)}${talentNotes(node.t).length && !knownClassBug(node.t) ? `<br><small>Found by Keet.</small>` : ""}
     ${details ? `<br><small>Hidden details, from the game code</small>${details}` : ""}
     ${locked ? `<br><em>${escapeHtml(locked)}</em>` : ""}`;
 }

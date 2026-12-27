@@ -61,14 +61,6 @@ function dropLockedModes() {
 
 /* ---- Maelstrom ---- */
 
-const MAELSTROM = GAME.modes.maelstrom;
-
-// The missions on the board with each modifier, by the game's own short names.
-function maelstromMissionsWith(mutator) {
-  const tier = currentDifficulty().id === "d5" ? "high_" : "";
-  return MAELSTROM.missions.filter(mission => mission.id.startsWith(tier + "flash") && mission.muts.includes(mutator));
-}
-
 // Weaker Monstrosities that spawn in place of specialists: the share of their health they get, or 0 when they can't.
 function weakMonsterHealth(enemy) {
   if (onMaelstrom()) return isPicked("maelstrom", "monsters") ? GAME.maelstrom.bosses[enemy.id] || 0 : 0;
@@ -106,7 +98,12 @@ const mortisBuff = id => MORTIS.buffs.find(buff => buff.id === id);
 // Effects the calculator counts. A +0 (Unflinching's damage taken, for one) changes nothing, so it isn't one.
 const changesSomething = effect => effect.v !== (effect.ty === "multiplicative_multiplier" ? 1 : 0);
 const countedEffects = list => (list || []).filter(effect => effect.c && changesSomething(effect));
-const isMortisCounted = buff => [buff.fx, buff.sw, buff.lerp].some(list => countedEffects(list).length);
+const isMortisCounted = buff => [buff.fx, buff.sw, buff.lerp, buff.sub].some(list => countedEffects(list).length);
+
+// The buffs a bonus hands out (read from its own code). Most are only up for a while: "going right now".
+// One that stacks up from kills builds from nothing to full: "built up". tb: it lands on the enemy.
+const mortisMomentary = buff => [...countedEffects(buff.sw), ...countedEffects(buff.sub).filter(effect => !effect.stk)];
+const mortisBuilding = buff => [...countedEffects(buff.lerp), ...countedEffects(buff.sub).filter(effect => effect.stk)];
 
 // Who can be offered a bonus: everyone, or only one class, sometimes only with one blitz or ability.
 const mortisClasses = buff => [...new Set(buff.where.map(place => place.cls || "all"))];
@@ -118,11 +115,11 @@ const mortisShare = id => modePicks("mortis")[id + "|share"] ?? 1;
 
 function mortisEffects(buff) {
   const picks = modePicks("mortis");
-  const asOn = effect => ({ s: effect.s, v: effect.v, ty: effect.ty, k: "on" });
+  const asOn = effect => ({ s: effect.s, v: effect.v, ty: effect.ty, k: "on", ...(effect.tb ? { tb: true } : {}) });
   const effects = countedEffects(buff.fx).map(asOn);
-  if (picks[buff.id + "|on"]) effects.push(...countedEffects(buff.sw).map(asOn));
+  if (picks[buff.id + "|on"]) effects.push(...mortisMomentary(buff).map(asOn));
   const share = mortisShare(buff.id);
-  for (const effect of countedEffects(buff.lerp)) {
+  for (const effect of mortisBuilding(buff)) {
     const from = effect.from ?? (effect.ty === "multiplicative_multiplier" ? 1 : 0);
     effects.push({ ...asOn(effect), v: from + (effect.v - from) * share });
   }

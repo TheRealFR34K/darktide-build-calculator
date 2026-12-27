@@ -4,7 +4,7 @@
 const modeBox = (kind, id, text, checked = isPicked(kind, id)) =>
   `<label class="mode-pick"><input type="checkbox" data-mode-pick="${kind}|${id}" ${checked ? "checked" : ""}> ${text}</label>`;
 
-const counted = yes => (yes ? `<span class="counted yes">Counted</span>` : `<span class="counted no">Not counted</span>`);
+const counted = yes => (yes ? `<span class="counted yes">In the numbers</span>` : `<span class="counted no">Not in the numbers</span>`);
 
 function modeBugCards(kind) {
   const bugs = modeBugs(kind);
@@ -36,91 +36,55 @@ function modeIntro(kind, text) {
 
 /* ---- Maelstrom ---- */
 
-// The Maelstrom modifiers that change a number, by the game's own names for them.
+// The Maelstrom modifiers that change a number, by the game's own names for them. Tick the ones your mission has.
 const MAELSTROM_PICKS = [
   {
     id: "monsters",
-    mut: "mutator_monster_specials",
     name: "Monstrous Specialists",
     what: () =>
       `Some specialists spawn as a weaker Beast of Nurgle, Plague Ogryn or Chaos Spawn with ${percent(GAME.maelstrom.bosses.chaos_spawn)} of the health.
-      Once on, Damage I deal gets a switch for it on those three.`,
-  },
-  {
-    id: "blessing",
-    mut: "mutator_minion_nurgle_blessing",
-    bug: true,
-    name: "Nurgle's Blessing",
-    what: () =>
-      `The text says some enemies get tougher: ${percent(-GAME.maelstrom.blessed.unarmored_damage)} less damage taken, no stagger, ten times the cleave,
-      and gunners fire twice as many shots. The code never gives it out. Tick it to count it as the text says: the other tabs get a "Blessed by Nurgle" switch.`,
-  },
-  {
-    id: "cooldown",
-    mut: "mutator_ability_cooldown_reduction",
-    bug: true,
-    name: "Ability cooldown 20% shorter",
-    what: () => `The text promises it, the code never hands it out. Tick it to count it as the text says.`,
-  },
-  {
-    id: "grenades",
-    mut: "mutator_enchanced_grenade_ability",
-    bug: true,
-    name: "Enhanced Blitz",
-    what: () =>
-      `The text promises ${GAME.maelstrom.grenades.extra_max_amount_of_grenades} more blitz charges, the code never hands them out. Tick it to count it as the text says.`,
+      Once ticked, Damage I deal gets a switch for it on those three.`,
   },
   {
     id: "hardStagger",
-    mut: "mutator_higher_stagger_thresholds",
     name: "Harder to stagger enemies",
-    what: () =>
-      `Common enemies need a lot more strength to stagger. Only the Six-One Maelstrom missions have it, and we haven't seen those on the board lately.`,
+    what: () => `Common enemies need a lot more strength to stagger. Enemy stagger counts it once ticked.`,
   },
 ];
 
-// Missions and the other modifiers on them: they change spawns, sight or pickups, not hit numbers.
-const MAELSTROM_OTHERS = {
-  mutator_waves_of_specials: "Waves of specialists",
-  mutator_chaos_hounds: "Hunting Grounds (Pox Hound packs)",
-  mutator_mutants: "Waves of Mutants",
-  mutator_snipers: "Snipers",
-  mutator_poxwalker_bombers: "Extra Poxbursters",
-  mutator_darkness_los: "Lights out",
-  mutator_ventilation_purge_los: "Ventilation Purge",
-  mutator_only_traitor_guard_faction: "Only Scabs",
-  mutator_only_melee_roamers: "Mostly melee enemies",
-  mutator_only_ranged_roamers: "Mostly ranged enemies",
-  mutator_more_ogryns: "More Ogryns",
-  mutator_no_encampments: "No enemy camps",
-  mutator_add_resistance: "Auric: more and tougher spawns",
-};
+// Three the mission text promises that the game hasn't handed out since patch 1.13.0 (see MODE_BUGS).
+// The numbers follow the game as it plays now, so these have no switch.
+const MAELSTROM_DEAD = [
+  {
+    name: "Nurgle's Blessing",
+    what: () =>
+      `The text says some enemies glow and get tougher: ${percent(-GAME.maelstrom.blessed.unarmored_damage)} less damage taken, no stagger,
+      ten times the cleave, and gunners fire twice as many shots.`,
+  },
+  { name: "Ability cooldown 20% shorter", what: () => `The text promises a shorter combat ability cooldown.` },
+  {
+    name: "Enhanced Blitz",
+    what: () => `The text promises ${GAME.maelstrom.grenades.extra_max_amount_of_grenades} more blitz charges.`,
+  },
+];
 
 function maelstromPage() {
-  const rows = MAELSTROM_PICKS.map(pick => {
-    const missions = maelstromMissionsWith(pick.mut).length;
-    const where = missions ? `<br><small>On ${missions} of the missions on the board</small>` : "";
-    const label = pick.bug ? `${pick.name} ${bugLabel("bug")}` : pick.name;
-    return [
-      modeBox("maelstrom", pick.id, `<b>${label}</b>`) + where,
-      pick.what(),
-      counted(!pick.bug || isPicked("maelstrom", pick.id)),
-    ];
-  });
-  const others = Object.entries(MAELSTROM_OTHERS).map(([mut, name]) => {
-    const missions = maelstromMissionsWith(mut).length;
-    return [`<b>${escapeHtml(name)}</b>`, missions ? `On ${missions} of the missions on the board` : "Not on this tier", counted(false)];
-  });
-  const missions = MAELSTROM.missions
-    .filter(mission => mission.id.startsWith(currentDifficulty().id === "d5" ? "high_" : "flash"))
-    .map(mission => `<li><b>${escapeHtml(mission.n)}</b>: ${gameText(mission.d)}</li>`);
-
+  const rows = MAELSTROM_PICKS.map(pick => [modeBox("maelstrom", pick.id, `<b>${pick.name}</b>`), pick.what(), counted(true)]);
+  const dead = MAELSTROM_DEAD.map(effect => [
+    `<b>${effect.name}</b> ${bugLabel("bug")}`,
+    `${effect.what()} <b>The game hasn't given this since 1.13.0.</b>`,
+    counted(false),
+  ]);
   return `
     ${modeIntro("maelstrom", `Maelstrom on ${escapeHtml(currentDifficulty().n)}: tick what your mission has.`)}
     <div class="grid">
       ${card("Modifiers that change numbers", table(["Modifier", "What it does", "Here"], rows), "wide")}
-      ${card("Everything else on the board", table(["Modifier", "Where", "Here"], others) + note("These change what spawns, how far you can see or what you can pick up. That's outside what the calculator works out."), "wide")}
-      ${card("The missions we've seen on the board", `<ul class="everything">${missions.join("")}</ul>` + note("Each mission's own text, from the game. Seen on the live board in December 2026."), "wide")}
+      ${card(
+        "Promised, but never given",
+        table(["Modifier", "What the text says", "Here"], dead) +
+          note("The calculator shows the game as it plays right now, bugs included. When Fatshark fixes these, they'll get a switch."),
+        "wide",
+      )}
       ${modeBugCards("maelstrom")}
     </div>`;
 }
@@ -150,7 +114,10 @@ const HAVOC_RANK_TEXT = {
     true,
   ],
   melee_minion_power_level_buff: h => [`Melee enemies hit ${percent(h.melee_minion_power_level_modifier || 0)} harder`, true],
-  melee_minion_permanent_damage: h => [`${percent(h.en_melee_permanent_damage_ratio || 0)} of melee damage turns into corruption`, false],
+  melee_minion_permanent_damage: h => [
+    `${percent(h.en_melee_permanent_damage_ratio || 0)} more of melee damage turns into corruption. Enemy damage on me shows the share for each attack.`,
+    true,
+  ],
   ammo_pickup_modifier: h => [`Ammo pickups give ${percent(h.ammo_pickup_modifier || 1)} of normal`, false],
   more_elites: h => [`${percent(h.add_more_elites || 0)} more elites`, false],
   more_ogryns: h => [`${percent(h.add_more_ogryns || 0)} more Ogryns`, false],
@@ -159,12 +126,13 @@ const HAVOC_RANK_TEXT = {
   terror_event_point_increase: h => [`Event waves ${percent(h.terror_event_point_modifier || 0)} bigger`, false],
 };
 
-// Live Havoc modifiers: whether the calculator counts each one, and what it does.
+// Havoc mission modifiers: whether they're in the numbers, what they do, and whether ticking one changes anything.
+// The ones that only bring an enemy need no tick: pick that enemy on the damage tabs.
 const HAVOC_CIRCUMSTANCE_TEXT = {
-  mutator_havoc_rotten_armor: [true, () => rottenArmourText()],
-  mutator_havoc_chaos_rituals: [true, "Ritualists summon Daemonhosts. The ritualists can't be staggered at all, and Enemy stagger shows that."],
-  mutator_havoc_armored_infected: [false, "Poxwalkers and Groaners are replaced by Moebian 21st. Pick that enemy on the damage tabs."],
-  mutator_havoc_poxwalker_spewers: [false, "Poxwalker Spewers join the hordes. Pick that enemy on the damage tabs."],
+  mutator_havoc_rotten_armor: [true, () => rottenArmourText(), true],
+  mutator_havoc_chaos_rituals: [true, "Ritualists summon Daemonhosts. The ritualists can't be staggered at all, and Enemy stagger shows that.", true],
+  mutator_havoc_armored_infected: [true, "Poxwalkers and Groaners are replaced by Moebian 21st. Pick that enemy on the damage tabs."],
+  mutator_havoc_poxwalker_spewers: [true, "Poxwalker Spewers join the hordes. Pick that enemy on the damage tabs."],
   darkness_01: [false, "The lights are out."],
   darkness_hunting_grounds_01: [false, "The lights are out and Pox Hound packs roam."],
   ventilation_purge_01: [false, "Visibility reduced."],
@@ -201,9 +169,10 @@ function havocPage() {
   const circumstanceRows = HAVOC_MODE.circumstances
     .filter(circumstance => HAVOC_CIRCUMSTANCE_TEXT[circumstance.id])
     .map(circumstance => {
-      const [isCounted, what] = HAVOC_CIRCUMSTANCE_TEXT[circumstance.id];
+      const [isCounted, what, hasSwitch] = HAVOC_CIRCUMSTANCE_TEXT[circumstance.id];
+      const name = `<b>${escapeHtml(circumstance.n)}</b>`;
       return [
-        modeBox("havoc", circumstance.id, `<b>${escapeHtml(circumstance.n)}</b>`),
+        hasSwitch ? modeBox("havoc", circumstance.id, name) : name,
         `${escapeHtml(textOf(what))}<br><small>${gameText(circumstance.d)}</small>`,
         counted(isCounted),
       ];
@@ -216,7 +185,7 @@ function havocPage() {
         "Mission modifiers",
         table(["Modifier", "What it does", "Here"], circumstanceRows) +
           note(`A rank ${rank.r} mission rolls ${havocModifierCount(rank.r)}, and sometimes a theme (darkness, ventilation purge or inferno) on top.
-            These are the ones we've seen on live Havoc missions in December 2026.`),
+            Tick the ones with a box when your mission has them.`),
         "wide",
       )}
       ${card(`Always on at Havoc ${rank.r}`, table(["Modifier", "At this rank", "Here"], rankRows) + note("The levels come from the game's own table of ranks."), "wide")}
@@ -238,12 +207,12 @@ function mortisRow(buff) {
     .map(bug => ` ${bugLabel(bug.kind)} <small>${escapeHtml(bug.what)} ${keetPageLink(bug.card, "Keet's card")}.</small>`)
     .join("");
   const extras = [];
-  if (isOn && countedEffects(buff.sw).length) {
+  if (isOn && mortisMomentary(buff).length) {
     extras.push(
       `<label><input type="checkbox" data-mode-pick="mortis|${buff.id}|on" ${picks[buff.id + "|on"] ? "checked" : ""}> going right now</label>`,
     );
   }
-  if (isOn && countedEffects(buff.lerp).length) {
+  if (isOn && mortisBuilding(buff).length) {
     // Some build with each ally nearby (a third each), others with ammo or stamina.
     const shares = [0, 0.25, 1 / 3, 0.5, 2 / 3, 0.75, 1].map(share => [String(share), percent(share)]);
     extras.push(
@@ -283,8 +252,8 @@ function mortisPage() {
       ${card("Legendary bonuses for everyone", table(["Bonus", "What it does"], forEveryone.map(mortisRow)))}
       ${forClass.length ? card(`Legendary bonuses for ${escapeHtml(currentClass().name)}`, table(["Bonus", "What it does"], forClass.map(mortisRow))) : ""}
       ${card(
-        `Not counted here (${notCounted.length})`,
-        `<details><summary>Bonuses that trigger effects, explosions or pickups the calculator doesn't work out</summary>
+        `Not in the numbers (${notCounted.length})`,
+        `<details><summary>Bonuses that set off explosions, shocks, fire, pickups or chances the calculator can't turn into a number</summary>
           <ul class="everything">${notCounted
             .map(buff => {
               const bugs = mortisBuffBugs(buff.id)
@@ -301,13 +270,17 @@ function mortisPage() {
 
 /* ---- Expeditions ---- */
 
+// Whether each is in the numbers, and what it does. Only the ones in the numbers get a tick box.
 const EXPEDITION_TEXT = {
   rotten: [true, () => rottenArmourText()],
   storm: [true, "Lightning strikes near you. Enemy damage on me lists the strike, which goes straight through toughness."],
   flies: [true, "A swarm that chases you: 50% slower and poisoned for up to 15 s. Enemy damage on me lists the poison."],
-  blight: [false, "Blighted enemies burst into corruption when they die."],
-  hounds: [false, "Pox Hound packs roam."],
-  vortex: [false, "Dust vortexes slow you by 30% and can grab you. While one holds you, and for 2 s after, enemy gunners almost always miss you."],
+  blight: [true, "Blighted enemies burst when they die, spreading the blight and leaving corruption goo. Enemy damage on me lists standing in the goo."],
+  hounds: [false, "Pox Hound packs roam. Pick the Pox Hound on the damage tabs for its numbers."],
+  vortex: [
+    false,
+    "Dust vortexes slow you by 30% and can grab you. While one holds you, and for 2 s after, enemy gunners almost always miss you. Enemy damage on me has a Landing % for that.",
+  ],
 };
 
 function expeditionModifierName(modifier) {
@@ -319,8 +292,9 @@ function expeditionPage() {
   const rows = EXPEDITION_MODIFIERS.map(modifier => {
     const [isCounted, what] = EXPEDITION_TEXT[modifier.id];
     const found = EXPEDITION.modifiers.find(entry => modifier.muts.includes(entry.id));
+    const name = `<b>${escapeHtml(expeditionModifierName(modifier))}</b>`;
     return [
-      modeBox("expedition", modifier.id, `<b>${escapeHtml(expeditionModifierName(modifier))}</b>`),
+      isCounted ? modeBox("expedition", modifier.id, name) : name,
       `${escapeHtml(textOf(what))}${found?.d ? `<br><small>${gameText(found.d)}</small>` : ""}`,
       counted(isCounted),
     ];
