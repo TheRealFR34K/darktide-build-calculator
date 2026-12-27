@@ -1,5 +1,6 @@
 -- /build <code>  makes a NEW loadout from a calculator code, using gear you own. Free.
 -- /build here <code>  puts it in the loadout you have selected instead. Asks first.
+-- /build export  copies what you have equipped as a calculator code. Only reads, changes nothing.
 -- /build yes     buys missing weapons from Brunt's until the dump stat is right, levels mastery with
 --                the misses, and does the Hadron work that /build listed.
 --                The only thing here that spends, and never more than the quote.
@@ -167,6 +168,97 @@ local function read_code(text)
 		weapons = { read_gear(p[5], 4), read_gear(p[6], 4) },
 		curios = { read_gear(p[7], 3), read_gear(p[8], 3), read_gear(p[9], 3) },
 	}
+end
+
+-- The other way round, for /build export. Must stay identical to makeBuildCode() in the calculator
+-- (src/logic/build-code.js): same order, same hashes, same letters.
+local function hash_or_empty(text)
+	return text and text ~= "" and hash(text, 3) or EMPTY
+end
+
+-- names: every node in the tree, picked[name] = true for the ones taken. Six talents to a letter.
+local function write_tree(names, picked)
+	local sorted = {}
+
+	for i = 1, #names do
+		sorted[i] = names[i]
+	end
+
+	table.sort(sorted)
+
+	local values = {}
+
+	for i = 1, math.ceil(#sorted / 6) do
+		values[i] = 0
+	end
+
+	for i = 1, #sorted do
+		if picked[sorted[i]] then
+			local at = math.floor((i - 1) / 6) + 1
+
+			values[at] = values[at] + 2 ^ ((i - 1) % 6)
+		end
+	end
+
+	local out = hash(table.concat(sorted), 3)
+
+	for i = 1, #values do
+		out = out .. string.sub(ABC, values[i] + 1, values[i] + 1)
+	end
+
+	return out
+end
+
+-- gear: { id = "combataxe_p2_m1", perks = { trait, trait }, blessings = { trait, trait }, dump = display name }
+local function write_weapon(gear)
+	local id = gear and gear.id or ""
+	local out = id ~= "" and hash(id, 4) or EMPTY .. "~"
+
+	for i = 1, 2 do
+		out = out .. hash_or_empty(gear and gear.perks[i])
+	end
+
+	for i = 1, 2 do
+		out = out .. hash_or_empty(gear and gear.blessings[i])
+	end
+
+	if id ~= "" and gear.dump and gear.dump ~= "" then
+		out = out .. hash(gear.dump, 3)
+	end
+
+	return out
+end
+
+local function write_curio(curio)
+	local out = string.sub(curio.kind .. "~~~", 1, math.max(3, #curio.kind))
+
+	for i = 1, 3 do
+		out = out .. hash_or_empty(curio.perks[i])
+	end
+
+	return out
+end
+
+-- build: { class, tree = { names, picked }, stim = { names, picked } or nil, weapons = { melee, ranged }, curios = { 3 }, name }
+local function write_code(build)
+	local stim = ""
+
+	if build.stim and next(build.stim.picked) then
+		stim = write_tree(build.stim.names, build.stim.picked)
+	end
+
+	local parts = { "GUS1", build.class, write_tree(build.tree.names, build.tree.picked), stim, write_weapon(build.weapons[1]), write_weapon(build.weapons[2]) }
+
+	for i = 1, 3 do
+		parts[#parts + 1] = write_curio(build.curios[i])
+	end
+
+	local body = table.concat(parts, ".")
+	local name = string.gsub(string.gsub(string.gsub(build.name or "", "^%s+", ""), "%s+$", ""), "%s+", "_")
+
+	name = string.sub(string.gsub(name, "[^%w_]", ""), 1, 24)
+
+	return body .. ".!" .. hash(body, 3) .. "." .. name
 end
 
 -- ------------------------------------------------------------------- names --
@@ -994,6 +1086,184 @@ local function ready_costs()
 	return crafting:crafting_costs() and Promise.resolved() or crafting:refresh_crafting_costs()
 end
 
+-- ------------------------------------------------------------------ export --
+-- Read only: looks at what you have equipped and writes it as a calculator code.
+
+-- The calculator's curio choices (src/logic/data.js CURIOS). Rolls in between go to the closest one.
+local CURIO_CHOICES = {
+	t = { min = 0.05, max = 0.2, options = { [15] = "t15", [16] = "t16", [17] = "t17" } },
+	h = { min = 0.05, max = 0.25, options = { [19] = "h19", [21] = "h21" } },
+	s = { fixed = "s3" },
+	w = { fixed = "w1" },
+}
+
+local function curio_kind(item)
+	local main = item and item.traits and item.traits[1]
+	local data = main and master(main.id)
+
+	for letter, trait in pairs(CURIO) do
+		if data and data.trait == trait then
+			local choice = CURIO_CHOICES[letter]
+
+			if choice.fixed then
+				return choice.fixed
+			end
+
+			local percent = math.floor((choice.min + (choice.max - choice.min) * (main.value or 1)) * 100 + 0.5)
+			local best, gap
+
+			for value, kind in pairs(choice.options) do
+				if not gap or math.abs(value - percent) < gap or math.abs(value - percent) == gap and value > best then
+					best, gap = value, math.abs(value - percent)
+				end
+			end
+
+			return choice.options[best]
+		end
+	end
+end
+
+local function trait_names(list, count)
+	local out = {}
+
+	for i = 1, count do
+		local entry = list and list[i]
+		local data = entry and master(entry.id)
+
+		out[i] = data and data.trait or ""
+	end
+
+	return out
+end
+
+-- The stat rolled lowest, which the calculator calls the dump stat. Nothing if they're all equal.
+local function lowest_stat(item)
+	local known, lowest, low_value, tie = template_stats(item), nil, nil, false
+
+	for _, stat in ipairs(item.base_stats or {}) do
+		local info = known[stat.name]
+
+		if info and stat.value then
+			if not low_value or stat.value < low_value then
+				lowest, low_value, tie = info.display_name, stat.value, false
+			elseif stat.value == low_value then
+				tie = true
+			end
+		end
+	end
+
+	return not tie and lowest or ""
+end
+
+local function tree_picks(path, selected)
+	local layout = path and require(path)
+
+	if not layout then
+		return nil
+	end
+
+	local names, picked = {}, {}
+
+	for i = 1, #layout.nodes do
+		local node = layout.nodes[i]
+		local choice = selected[node.widget_name]
+		local tier = type(choice) == "table" and (choice.tier or 0) or tonumber(choice) or 0
+
+		names[#names + 1] = node.widget_name
+
+		if tier > 0 and node.type ~= "start" then
+			picked[node.widget_name] = true
+		end
+	end
+
+	return { names = names, picked = picked }
+end
+
+local function loadout_name()
+	local names = get_mod("LoadoutNames")
+	local id = ProfileUtils.get_active_profile_preset_id()
+	local ok, name = pcall(function ()
+		return names.get_loadout_name(id, "")
+	end)
+
+	return ok and type(name) == "string" and name or ""
+end
+
+local function export(items)
+	local player = Managers.player:local_player(1)
+	local profile = player and player:profile()
+
+	if not profile or not profile.archetype then
+		return say("I couldn't read your character just now. Try again in a second.")
+	end
+
+	local archetype = profile.archetype
+	local selected = profile.selected_nodes or {}
+	local loadout = profile.loadout or {}
+
+	-- The inventory copy has the rolled stats and perks; the loadout copy is the fallback.
+	local function owned(slot)
+		local item = loadout[slot]
+
+		return item and items and item.gear_id and items[item.gear_id] or item
+	end
+
+	local build = {
+		class = archetype.name,
+		tree = tree_picks(archetype.talent_layout_file_path, selected),
+		stim = tree_picks(archetype.specialization_talent_layout_file_path, selected),
+		weapons = {},
+		curios = {},
+		name = loadout_name(),
+	}
+
+	for i = 1, 2 do
+		local item = owned(SLOTS[i])
+
+		build.weapons[i] = item and item.name and {
+			id = string.match(item.name, "[^/]+$"),
+			perks = trait_names(item.perks, 2),
+			blessings = trait_names(item.traits, 2),
+			dump = lowest_stat(item),
+		} or nil
+	end
+
+	local filled = {}
+
+	for i = 1, 3 do
+		local item = owned(SLOTS[i + 2])
+		local kind = curio_kind(item)
+
+		if not kind then
+			filled[#filled + 1] = i
+		end
+
+		build.curios[i] = { kind = kind or "t17", perks = kind and trait_names(item.perks, 3) or {} }
+	end
+
+	local code = write_code(build)
+	-- Clipboard.put is the engine's own (view_element_player_social_popup.lua:268) and returns truthy when it worked.
+	local ok, put = false, false
+
+	if Clipboard and Clipboard.put then
+		ok, put = pcall(Clipboard.put, code)
+	end
+
+	mod:info("export: %s", code)
+
+	if ok and put then
+		say("Build code copied to your clipboard. Paste it on the calculator site.")
+	else
+		say("I couldn't copy it, so here's your build code. Copy it from the chat or the mod's log, then use Paste code on the calculator site.")
+	end
+
+	mod:echo("%s", code)
+
+	if #filled > 0 then
+		say("Heads up: curio slot %s had no curio I know, so the code puts +17%% Toughness there.", table.concat(filled, " and "))
+	end
+end
+
 local set_up
 
 function set_up(text, here, confirmed)
@@ -1523,6 +1793,26 @@ end
 
 mod:command("build", mod:localize("cmd"), function (...)
 	local text = table.concat({ ... }, " ")
+
+	-- Only reads, so it works anywhere, even in a mission.
+	if string.lower(text) == "export" then
+		local player = Managers.player:local_player(1)
+
+		local function run(items)
+			local ok, err = pcall(export, items)
+
+			if not ok then
+				mod:info("export: %s", tostring(err))
+				say("Something stopped the export. Nothing changed. Try again on the Mourningstar.")
+			end
+		end
+
+		return fetch_items(player):next(run, function (err)
+			mod:info("export inventory: %s", type(err) == "table" and table.tostring(err, 3) or tostring(err))
+			run(nil)
+		end)
+	end
+
 	local reason = blocked()
 
 	if reason then
@@ -1546,4 +1836,4 @@ mod:command("build", mod:localize("cmd"), function (...)
 	set_up(rest or text, rest ~= nil)
 end)
 
-mod._test = { highlight = highlight, dump_value = dump_value, unlock_steps = unlock_steps, hash = hash, read_code = read_code, read_tree = read_tree }
+mod._test = { highlight = highlight, dump_value = dump_value, unlock_steps = unlock_steps, hash = hash, read_code = read_code, read_tree = read_tree, write_code = write_code, write_tree = write_tree, curio_kind = curio_kind, lowest_stat = lowest_stat, tree_picks = tree_picks }

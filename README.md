@@ -73,6 +73,7 @@ Read this first, because it acts on your account through the game's own menus:
 
 - `/build <code>` makes a new loadout, then lists what's missing and the most it could cost. It spends nothing.
 - `/build here <code>` replaces your selected loadout, after you confirm.
+- `/build export` goes the other way: it copies the build you have equipped (talents, weapons with perks, blessings and dump stat, curios) as a code. Click Paste code in the calculator and paste it. It only reads, changes nothing and works anywhere, even in a mission.
 - `/build yes` is the only thing that spends dockets and materials. It can buy weapons from Brunt's, upgrade them at Hadron's, and sacrifice or discard the spare weapons it just bought.
 - This is early in development, so it might have some bugs. The buying part is the newest. It worked in the real shop in one test, which turned up a bug that's since been fixed. Read the quote first: maxing one weapon's mastery and building two weapons was quoted at over 1 million dockets.
 

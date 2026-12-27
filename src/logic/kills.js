@@ -134,8 +134,9 @@ function prepareFight(weapon, attack, stats, armour, hit, bodyArmour = armour) {
     return { swing, chance, rolls, sources: ticksFromHit(weapon, attack, swing, stats, hit) };
   });
 
-  const damageOf = (index, isCrit, states) => {
-    const key = [index, isCrit, states].join();
+  // statesKey is states.join(), passed in by runFight so it isn't rebuilt every hit.
+  const damageOf = (index, isCrit, states, statesKey = states.join()) => {
+    const key = index + "," + isCrit + "," + statesKey;
     if (!damageCache.has(key)) {
       const { swing, rolls } = swings[index];
       const details = { ...hit, ...Object.fromEntries(states.map(state => [state, true])) };
@@ -154,7 +155,8 @@ function prepareFight(weapon, attack, stats, armour, hit, bodyArmour = armour) {
     if (!tickCache.has(key)) tickCache.set(key, tickDamage(tick, stacks, bodyArmour, stats, { ...hit, weakspot: false, hitzone: 1 }));
     return tickCache.get(key);
   };
-  const timeOf = index => (secondsPerSwing(swings[index].swing, stats) || 1) / attackSpeed(stats, weapon);
+  const times = swings.map(({ swing }) => (secondsPerSwing(swing, stats) || 1) / attackSpeed(stats, weapon));
+  const timeOf = index => times[index];
   const lasts = tick => tick.dur * (tick.id !== "bleed" && tick.burns ? multiplier(stats, "burning_duration") : 1);
   const hasTicks = swings.some(({ sources }) => sources.length);
   return { swings, damageOf, tickOf, timeOf, lasts, hasTicks };
@@ -173,19 +175,28 @@ function runFight(stretches, random, { health, mostHits, isRotten: rotten, typic
   let ticked = 0;
   let time = 0;
   let hits = 0;
+  // The states only change when an effect goes on or comes off, so they're worked out again only then.
+  let states = [];
+  let statesKey = "";
+  let statesChanged = false;
 
   while (hits < mostHits) {
     const fight = fightAt(stretches, hits, time);
     const index = hits % fight.swings.length;
     const { chance, rolls, sources } = fight.swings[index];
-    const states = [...active.keys()].map(id => TICK_STATES[id]).filter(Boolean).sort();
+    if (statesChanged) {
+      states = [...active.keys()].map(id => TICK_STATES[id]).filter(Boolean).sort();
+      statesKey = states.join();
+      statesChanged = false;
+    }
     const isCrit = random() < chance;
-    const { damage, sawing } = fight.damageOf(index, rolls && isCrit, states);
+    const { damage, sawing } = fight.damageOf(index, rolls && isCrit, states, statesKey);
     const landsAt = time + fight.timeOf(index) + sawing;
 
     // Whatever is on the enemy ticks while you wind up.
     while (active.size) {
-      const next = [...active.values()].reduce((first, effect) => (effect.next < first.next ? effect : first));
+      let next = null;
+      for (const effect of active.values()) if (!next || effect.next < next.next) next = effect;
       if (next.next > landsAt) break;
       const amount = fight.tickOf(next.tick, next.stacks, health === Infinity ? typicalHealth : left);
       left -= amount;
@@ -194,7 +205,10 @@ function runFight(stretches, random, { health, mostHits, isRotten: rotten, typic
       // Once the time runs out it loses a stack with every tick.
       if (next.next >= next.until - 1e-9) next.stacks--;
       next.next += next.tick.every;
-      if (next.stacks <= 0) active.delete(next.tick.id);
+      if (next.stacks <= 0) {
+        active.delete(next.tick.id);
+        statesChanged = true;
+      }
     }
 
     time = landsAt;
@@ -206,6 +220,7 @@ function runFight(stretches, random, { health, mostHits, isRotten: rotten, typic
     for (const { tick, stacks, critStacks, most } of sources) {
       const added = stacks + (isCrit ? critStacks : 0);
       if (!added) continue;
+      if (!active.has(tick.id)) statesChanged = true;
       const effect = active.get(tick.id) || { tick, stacks: 0, next: time + tick.every };
       effect.stacks = Math.max(effect.stacks, Math.min(most, tick.m, effect.stacks + added));
       effect.until = time + fight.lasts(tick);

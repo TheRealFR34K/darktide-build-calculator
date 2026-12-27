@@ -333,7 +333,7 @@ async function copyCode() {
 }
 
 function pasteCode() {
-  const code = prompt("Paste a build code:");
+  const code = prompt("Paste a build code. In game, /build export (from the /build mod) copies your equipped build as one:");
   if (!code) return;
   let worked = false;
   try {

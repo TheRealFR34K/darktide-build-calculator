@@ -113,7 +113,8 @@ let lastBuildRating = {}; // hand -> { key, score }
 // Needs the usual ratings first, for the best weapon to measure against.
 function buildScores(hand, ratings) {
   const weapon = equipped(hand);
-  const key = JSON.stringify([build, view.ignoreMeta, view.perfectParries]);
+  // The other hand and the name don't change this hand's scores (tests/run.js checks), so a gun change keeps the melee scores.
+  const key = JSON.stringify([{ ...build, [hand === "m" ? "r" : "m"]: null, name: null }, view.ignoreMeta, view.perfectParries]);
   if (lastBuildRating[hand]?.key === key) return lastBuildRating[hand].score;
 
   const upgrades = pickedUpgrades(hand);
