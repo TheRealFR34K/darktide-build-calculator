@@ -513,6 +513,10 @@ tr:has(.star.on) {
   .stacks td:first-child {
     grid-column: 1 / -1;
   }
+  .stacks.lines tr {
+    grid-template-columns: 1fr;
+    gap: 6px;
+  }
   .stacks td:empty {
     display: none;
   }

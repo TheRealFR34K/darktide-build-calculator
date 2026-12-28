@@ -11,13 +11,14 @@ const dropdown = (field, options) => `<select data-field="${field}">${options}</
 const optionList = (pairs, selected) => pairs.map(([value, text]) => option(value, text, selected)).join("");
 
 // On phones, wide tables turn into one card per row, with the headings as labels (see style.css).
+// lines: on phones, every cell gets its own full-width line, for tables of long text (the mode tabs).
 const WIDE_TABLE = 4;
 
-function table(headings, rows) {
+function table(headings, rows, lines = false) {
   const labels = headings.map(heading => escapeHtml(heading.replace(/<[^>]*>/g, "")));
   const cells = row => row.map((cell, index) => `<td data-label="${labels[index] ?? ""}">${cell}</td>`).join("");
   return `
-  <div class="table-scroll ${headings.length >= WIDE_TABLE ? "stacks" : ""}"><table>
+  <div class="table-scroll ${lines ? "stacks lines" : headings.length >= WIDE_TABLE ? "stacks" : ""}"><table>
     <thead><tr>${headings.map(heading => `<th>${heading}</th>`).join("")}</tr></thead>
     <tbody>${rows.map(row => `<tr>${cells(row)}</tr>`).join("")}</tbody>
   </table></div>`;

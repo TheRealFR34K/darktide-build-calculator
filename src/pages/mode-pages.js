@@ -78,10 +78,10 @@ function maelstromPage() {
   return `
     ${modeIntro("maelstrom", `Maelstrom on ${escapeHtml(currentDifficulty().n)}: tick what your mission has.`)}
     <div class="grid">
-      ${card("Modifiers that change numbers", table(["Modifier", "What it does", "Here"], rows), "wide")}
+      ${card("Modifiers that change numbers", table(["Modifier", "What it does", "Here"], rows, true), "wide")}
       ${card(
         "Promised, but never given",
-        table(["Modifier", "What the text says", "Here"], dead) +
+        table(["Modifier", "What the text says", "Here"], dead, true) +
           note("The calculator shows the game as it plays right now, bugs included. When Fatshark fixes these, they'll get a switch."),
         "wide",
       )}
@@ -183,15 +183,15 @@ function havocPage() {
     <div class="grid">
       ${card(
         "Mission modifiers",
-        table(["Modifier", "What it does", "Here"], circumstanceRows) +
+        table(["Modifier", "What it does", "Here"], circumstanceRows, true) +
           note(`A rank ${rank.r} mission rolls ${havocModifierCount(rank.r)}, and sometimes a theme (darkness, ventilation purge or inferno) on top.
             Tick the ones with a box when your mission has them.`),
         "wide",
       )}
-      ${card(`Always on at Havoc ${rank.r}`, table(["Modifier", "At this rank", "Here"], rankRows) + note("The levels come from the game's own table of ranks."), "wide")}
+      ${card(`Always on at Havoc ${rank.r}`, table(["Modifier", "At this rank", "Here"], rankRows, true) + note("The levels come from the game's own table of ranks."), "wide")}
       ${
         fading.length
-          ? card(`The Emperor's Fading Light (from Havoc ${fadingRank})`, table(["Effect", "What it does", "Here"], fading), "wide")
+          ? card(`The Emperor's Fading Light (from Havoc ${fadingRank})`, table(["Effect", "What it does", "Here"], fading, true), "wide")
           : ""
       }
       ${modeBugCards("havoc")}
@@ -233,7 +233,7 @@ function mortisPage() {
   const families = MORTIS.families
     .map(family => [family, inFamily(family.id)])
     .filter(([, buffs]) => buffs.length)
-    .map(([family, buffs]) => card(`${escapeHtml(family.n)} bonuses`, table(["Bonus", "What it does"], buffs.map(mortisRow))));
+    .map(([family, buffs]) => card(`${escapeHtml(family.n)} bonuses`, table(["Bonus", "What it does"], buffs.map(mortisRow), true)));
   const legendary = usable.filter(buff => buff.where.some(place => place.leg));
   const forEveryone = legendary.filter(buff => buff.where.some(place => place.leg && !place.cls));
   const forClass = legendary.filter(buff => !forEveryone.includes(buff));
@@ -249,8 +249,8 @@ function mortisPage() {
       and ones that build up have a "built up" choice. Class bonuses are for ${escapeHtml(currentClass().name)}; some only come with a certain blitz or ability.`)}
     <div class="grid">
       ${families.join("")}
-      ${card("Legendary bonuses for everyone", table(["Bonus", "What it does"], forEveryone.map(mortisRow)))}
-      ${forClass.length ? card(`Legendary bonuses for ${escapeHtml(currentClass().name)}`, table(["Bonus", "What it does"], forClass.map(mortisRow))) : ""}
+      ${card("Legendary bonuses for everyone", table(["Bonus", "What it does"], forEveryone.map(mortisRow), true))}
+      ${forClass.length ? card(`Legendary bonuses for ${escapeHtml(currentClass().name)}`, table(["Bonus", "What it does"], forClass.map(mortisRow), true)) : ""}
       ${card(
         `Not in the numbers (${notCounted.length})`,
         `<details><summary>Bonuses that set off explosions, shocks, fire, pickups or chances the calculator can't turn into a number</summary>
@@ -304,7 +304,7 @@ function expeditionPage() {
     <div class="grid">
       ${card(
         "Expedition modifiers",
-        table(["Modifier", "What it does", "Here"], rows) +
+        table(["Modifier", "What it does", "Here"], rows, true) +
           note(`Fatshark's servers pick which ones a run gets, so every one in the game's files is listed. Darkness, dawn, the timer,
             the shop and the map ones don't change hit numbers.`),
         "wide",
