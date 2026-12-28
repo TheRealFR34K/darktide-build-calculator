@@ -1755,6 +1755,8 @@ function testEnemyDebuffBlessings(check) {
 // Penitent Eviscerator 4 x 12.5% with the special on = +50%, Novitiate Blade +25% for 0.65 s after a block,
 // Mechanicus Power Sword 6 charges x 5% = +30% (plus 4 x 12.5% windup),
 // Relic Blade 3 x 8% = +24% heavy damage on a Heavy started while sprinting.
+// Shock Mauls electrocute (the p3 on every hit, with +10% damage against electrocuted enemies during its swings),
+// a planted Slab Shield blocks for x0.15 the stamina, and the Exterminator Mk III's special shell electrocutes.
 function testBuiltInWeaponBonuses(check, isClose) {
   const expected = {
     thunderhammer_2h_p1_m1: { melee_power_level_modifier: 1.375 },
@@ -1765,20 +1767,30 @@ function testBuiltInWeaponBonuses(check, isClose) {
     chainsword_2h_p2_m1: { melee_power_level_modifier: 1.5 },
     powersword_p3_m1: { melee_power_level_modifier: 1.8 },
     powersword_2h_p1_m1: { melee_heavy_damage: 1.24 },
+    powermaul_p1_m1: { electrocutes: 1 },
+    powermaul_p3_m1: { electrocutes: 1, damage_vs_electrocuted: 1.1 },
+    ogryn_powermaul_slabshield_p1_m1: { block_cost_multiplier: 0.15 },
+    shotgun_p4_m1: { electrocutes: 1 },
   };
   for (const [id, stats] of Object.entries(expected)) {
     const weapon = baseWeapons[id];
     useBuild(weapon.cls[0], { m: { id, b: ["", ""], p: ["", ""] } });
-    const sources = buffSources().filter(source => source.src.startsWith("om:"));
+    const hand = weapon.slot === "melee" ? "m" : "r";
+    if (hand === "r") build = { ...build, m: emptyBuild(build.cls).m, r: { id, b: ["", ""], p: ["", ""] } };
+    const sources = buffSources().filter(source => source.src.startsWith(`o${hand}:`));
     check(sources.length, `Built-in bonus: ${id} has no switch`);
     for (const [stat, value] of Object.entries(stats)) {
-      const off = totalStats("melee", true)[stat] ?? 1;
-      check(isClose(off, 1), `Built-in bonus: ${id} counts ${stat} while switched off (${off})`);
+      build.on = {};
+      const none = stat === "electrocutes" ? 0 : 1;
+      const own = weapon.slot === "melee" ? "melee" : "ranged";
+      const other = own === "melee" ? "ranged" : "melee";
+      const off = totalStats(own, true)[stat] ?? none;
+      check(isClose(off, none), `Built-in bonus: ${id} counts ${stat} while switched off (${off})`);
       for (const source of sources) for (const buff of source.b) build.on[switchKey(source, buff)] = buff.m || 1;
-      const on = totalStats("melee", true)[stat];
+      const on = totalStats(own, true)[stat];
       check(isClose(on, value), `Built-in bonus: ${id} gives ${stat} ${on} fully on, the game gives ${value}`);
-      const ranged = totalStats("ranged", true)[stat] ?? 1;
-      check(isClose(ranged, 1), `Built-in bonus: ${id} leaks onto the ranged weapon (${ranged})`);
+      const leaked = totalStats(other, true)[stat] ?? none;
+      check(isClose(leaked, none), `Built-in bonus: ${id} leaks onto the ${other} weapon (${leaked})`);
     }
   }
 }

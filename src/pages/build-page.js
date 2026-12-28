@@ -373,6 +373,7 @@ function buffSwitch(key, name, buffs) {
   const stacks = build.on[key] || 0;
 
   const describe = ({ s: stat, v: value, ty: type, k: kind, m: max }) => {
+    if (stat === "electrocutes") return "your hits electrocute, so bonuses against electrocuted enemies count";
     const sign = value > 0 ? "+" : "";
     let amount = sign + percent(value);
     if (type === "multiplicative_multiplier") amount = "×" + Number(value).toFixed(2);

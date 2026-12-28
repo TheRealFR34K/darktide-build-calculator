@@ -847,6 +847,35 @@ function weapon0(name, roll, dump)
       elseif type(b) == "table" and type(rawget(b, "melee_power_level_modifier_per_charge")) == "number" then
         local per = { melee_power_level_modifier = b.melee_power_level_modifier_per_charge }
         own(n, per, special.max_charges or 1, "stack", "each special charge you hold")
+      elseif n == "power_maul_shock_hit" then
+        -- A hit that staggers at full damage puts shock_effect on the enemy: the electrocuted keyword, nothing else.
+        local how = string.format("hits that stagger at full damage electrocute for %s s", BT.shock_effect.duration)
+        own(n, { electrocutes = 1 }, 1, "cond", how)
+        O[#O].ty = "value"
+      elseif n == "powermaul_always_shock_hit" then
+        local shock = BT[b.target_buff_data.internal_buff_name]
+        own(n, { electrocutes = 1 }, 1, "cond", string.format("every melee hit electrocutes for %s s", shock.duration))
+        O[#O].ty = "value"
+      elseif type(b) == "table" and type(b.conditional_stat_buffs) == "table" and n:find("electrocuted") then
+        own(n, b.conditional_stat_buffs, 1, "cond", "during its swings")
+      elseif type(b) == "table" and n:find("shield_plant") and type(b.conditional_stat_buffs) == "table" then
+        own(n, b.conditional_stat_buffs, 1, "cond", "with the shield planted (special on)")
+      end
+    end
+    -- A special shell whose debuff carries the electrocuted keyword (the Exterminator Mk III's stun shell).
+    for _, a in pairs(t.actions) do
+      local f = type(a) == "table" and a.fire_configuration
+      local h = type(f) == "table" and f.shotshell_special
+      local i = type(h) == "table" and h.damage and h.damage.impact
+      local d = i and type(i.buff_to_add) == "string" and BT[i.buff_to_add]
+      if type(d) == "table" and not seen[i.buff_to_add .. "_own"] then
+        for _, keyword in ipairs(d.keywords or {}) do
+          if keyword == "electrocuted" then
+            seen[i.buff_to_add .. "_own"] = true
+            own(i.buff_to_add, { electrocutes = 1 }, 1, "cond", string.format("special shell hits electrocute for %s s", d.duration))
+            O[#O].ty = "value"
+          end
+        end
       end
     end
     if #O > 0 then
