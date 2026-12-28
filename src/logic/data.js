@@ -87,4 +87,5 @@ const weaponsFor = (slot, classId) =>
 const blessingsFor = weapon => (weapon ? (GAME.fams[weapon.fam] || []).toSorted((a, b) => a.n.localeCompare(b.n)) : []);
 
 // kind is "melee", "ranged" or "gadget" (the game's word for curios).
-const perksFor = kind => GAME.perks.filter(perk => perk.g.startsWith(kind));
+// A curio's main stat (the game's "gadget_inate_trait" group) is picked on its own, from CURIOS, so it is never a perk.
+const perksFor = kind => GAME.perks.filter(perk => perk.g.startsWith(kind) && perk.g !== "gadget_inate_trait");

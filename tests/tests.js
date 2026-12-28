@@ -33,6 +33,7 @@ function runTests(damageCases, { skipKnownNumbers = false } = {}) {
   testNoDoubles(check);
   if (!skipKnownNumbers) testTalentTexts(check);
   testLoadout(check);
+  testCurioPerks(check);
   testBreakdown(check);
   if (!skipKnownNumbers) testBackstab(check);
   if (!skipKnownNumbers) testTalentLimits(check);
@@ -540,6 +541,14 @@ function testLoadout(check) {
     const missing = built.filter(talent => !talent.until_you_take && !box.includes(gameText(talent.n)));
     check(!missing.length, `Loadout: ${classId} doesn't show ${missing.map(talent => talent.n)}`);
   }
+}
+
+// A curio's main stat (+21% Health, +17% Toughness...) is picked on its own, so it must never show up as a curio perk.
+function testCurioPerks(check) {
+  const perks = perksFor("gadget");
+  check(perks.length > 0, "Curio perks: none listed");
+  check(!perks.some(perk => perk.g === "gadget_inate_trait"), "Curio perks: a curio main stat is listed as a perk");
+  check(!perks.some(perk => /^\+25% Max Health$|^\+20% Toughness$/.test(perk.ds)), "Curio perks: +25% Health or +20% Toughness is offered");
 }
 
 // Boxes in a talent tree need a clear gap between them, or they look like they merge.

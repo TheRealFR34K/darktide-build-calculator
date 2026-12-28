@@ -971,7 +971,13 @@ function buff(name, ov, lab)
       end
       for s, v in pairs(sb) do
         if type(v) == "table" then
-          v = isn(v.max) or isn(v[#v])
+          -- A curio's main stat rolls between min and max, and the best curio has it at 80%, like a maxed weapon's
+          -- stats (gadget_buff_templates.lua: health 5-25% shows +21%, toughness 5-20% shows +17%).
+          if name:match("^gadget_innate") and isn(v.min) and isn(v.max) then
+            v = math.floor((v.min + (v.max - v.min) * 0.8) * 100 + 0.5) / 100
+          else
+            v = isn(v.max) or isn(v[#v])
+          end
         end
         if isn(v) and f ~= "stepped_stat_buffs" and isn(ovs[s]) then
           v = ovs[s]
@@ -1290,7 +1296,8 @@ function trait(tr, desc)
   end
   local r = { b = {}, h = {} }
   local lv = 4
-  local ok, s = pcall(TVP.trait_description, { description = desc, trait = tr }, lv, 1)
+  local roll = tr:match("^gadget_innate") and 0.8 or 1 -- the best curio's main stat is at 80%, see buff()
+  local ok, s = pcall(TVP.trait_description, { description = desc, trait = tr }, lv, roll)
   if ok then
     r.ds = s
   else
