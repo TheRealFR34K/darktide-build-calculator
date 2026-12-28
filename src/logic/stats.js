@@ -60,6 +60,12 @@ function addWeaponSources(hand, add) {
 
   if (weapon.blessed) add(`b${hand}`, `${weapon.family}, blessed with its special`, "", weapon.blessed, slot);
 
+  // Built into the weapon but only now and then (holding a charged attack, right after a block), so they're switches.
+  for (const id of new Set((weapon.own || []).map(effect => effect.b))) {
+    const effects = weapon.own.filter(effect => effect.b === id);
+    add(`o${hand}:${id}`, `${weapon.family}, built in (${effects[0].how})`, "", effects, slot);
+  }
+
   // The export marks "one stack per round fired" as 100 stacks. The clip is the real limit.
   const limitToClip = buff =>
     buff.m === 100 && weapon.clip ? { ...buff, m: Math.max(1, Math.ceil(weapon.clip) - 1) } : buff;

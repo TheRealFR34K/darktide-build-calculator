@@ -805,6 +805,56 @@ function weapon0(name, roll, dump)
         end)
       end
     end
+    -- Bonuses built into the weapon that come and go: holding a charged attack, right after a block, special charges.
+    local O = {}
+    local function own(id, stats, steps, kind, how)
+      for stat, value in pairs(stats) do
+        O[#O + 1] = {
+          b = id,
+          s = stat,
+          v = value,
+          m = steps,
+          k = kind,
+          how = how,
+          ty = BS.stat_buff_types and BS.stat_buff_types[stat] or nil,
+        }
+      end
+    end
+    -- Once a windup has gone past its latest chain time, it adds a step every proc_time_interval (0.25 s if not set).
+    local every = 0.25
+    for _, a in pairs(t.actions) do
+      if type(a) == "table" and a.kind == "windup" and type(a.proc_time_interval) == "number" then
+        every = math.min(every, a.proc_time_interval)
+      end
+    end
+    for _, n in ipairs(t.buffs and t.buffs.on_equip or {}) do
+      local b = BT[n]
+      local child = type(b) == "table" and type(b.child_buff_template) == "string" and BT[b.child_buff_template]
+      if child and n:find("windup") and type(child.conditional_stat_buffs) == "table" then
+        -- The parent always keeps one child stack, which stack_offset = -1 cancels, so a full charge is max_stacks steps.
+        local held
+        if n:find("sprint") then
+          held = "a Heavy started while sprinting"
+        elseif n:find("special") then
+          held = "a Heavy with the special on"
+        else
+          held = "a charged attack"
+        end
+        local how = string.format("holding %s after it's ready, a step every %s s", held, every)
+        own(n, child.conditional_stat_buffs, child.max_stacks, "stack", how)
+      elseif type(b) == "table" and n:find("on_block") and type(b.proc_stat_buffs) == "table" then
+        own(n, b.proc_stat_buffs, 1, "proc", string.format("for %s s after you block", b.active_duration))
+      elseif type(b) == "table" and type(rawget(b, "melee_power_level_modifier_per_charge")) == "number" then
+        local per = { melee_power_level_modifier = b.melee_power_level_modifier_per_charge }
+        own(n, per, special.max_charges or 1, "stack", "each special charge you hold")
+      end
+    end
+    if #O > 0 then
+      table.sort(O, function(a, b)
+        return a.b .. a.s < b.b .. b.s
+      end)
+      W.own = O
+    end
   end
   local rl = t.reload_template
   if type(rl) == "table" and type(rl.states) == "table" and rl[rl.states[1]] then

@@ -49,6 +49,7 @@ function runTests(damageCases, { skipKnownNumbers = false } = {}) {
   if (!skipKnownNumbers) testRealLightningZaps(check);
   testVeryTankyBuild(check);
   testModeTabs(check);
+  testBuiltInWeaponBonuses(check, isClose);
   if (!skipKnownNumbers) testMissionModifiers(check, isClose);
 
   build = emptyBuild("veteran");
@@ -1746,5 +1747,38 @@ function testEnemyDebuffBlessings(check) {
   for (const blessing of find("Skullcrusher")) {
     const count = readUpgrade(blessing).buffs.filter(buff => buff.s === "damage_vs_staggered").length;
     check(count === 1, `Blessings: Skullcrusher (${blessing.id}) counted ${count} times`);
+  }
+}
+
+// Bonuses built into some weapons, as switches. Fully on, the game's numbers give:
+// Thunder Hammers 3 steps x 12.5% = +37.5% melee strength, Cruncher 4 x 10% = +40%, Crowbar 3 x 7.5% = +22.5%,
+// Penitent Eviscerator 4 x 12.5% with the special on = +50%, Novitiate Blade +25% for 0.65 s after a block,
+// Mechanicus Power Sword 6 charges x 5% = +30% (plus 4 x 12.5% windup),
+// Relic Blade 3 x 8% = +24% heavy damage on a Heavy started while sprinting.
+function testBuiltInWeaponBonuses(check, isClose) {
+  const expected = {
+    thunderhammer_2h_p1_m1: { melee_power_level_modifier: 1.375 },
+    thunderhammer_2h_p1_m2: { melee_power_level_modifier: 1.375 },
+    ogryn_hammer_2h_p1_m1: { melee_power_level_modifier: 1.4 },
+    crowbar_p1_m1: { melee_power_level_modifier: 1.225 },
+    combatsword_p4_m1: { melee_power_level_modifier: 1.25 },
+    chainsword_2h_p2_m1: { melee_power_level_modifier: 1.5 },
+    powersword_p3_m1: { melee_power_level_modifier: 1.8 },
+    powersword_2h_p1_m1: { melee_heavy_damage: 1.24 },
+  };
+  for (const [id, stats] of Object.entries(expected)) {
+    const weapon = baseWeapons[id];
+    useBuild(weapon.cls[0], { m: { id, b: ["", ""], p: ["", ""] } });
+    const sources = buffSources().filter(source => source.src.startsWith("om:"));
+    check(sources.length, `Built-in bonus: ${id} has no switch`);
+    for (const [stat, value] of Object.entries(stats)) {
+      const off = totalStats("melee", true)[stat] ?? 1;
+      check(isClose(off, 1), `Built-in bonus: ${id} counts ${stat} while switched off (${off})`);
+      for (const source of sources) for (const buff of source.b) build.on[switchKey(source, buff)] = buff.m || 1;
+      const on = totalStats("melee", true)[stat];
+      check(isClose(on, value), `Built-in bonus: ${id} gives ${stat} ${on} fully on, the game gives ${value}`);
+      const ranged = totalStats("ranged", true)[stat] ?? 1;
+      check(isClose(ranged, 1), `Built-in bonus: ${id} leaks onto the ranged weapon (${ranged})`);
+    }
   }
 }
