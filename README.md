@@ -30,7 +30,7 @@ You don't have to take anyone's word for it:
 - **Nothing to install.** The calculator is one web page.
 - **It can't send anything anywhere.** A rule near the top of the file (`Content-Security-Policy: default-src 'none'`) makes your browser block the page from using the internet. It works with your internet turned off, too.
 - **No accounts, tracking or ads.** Builds you save stay in your own browser.
-- **You can read all of it.** The code is in `src/` and the numbers are in `data/game.json`. `index.html` is just those files put together.
+- **You can read all of it.** The code is in `src/` and the numbers are in `data/game.json`. `data/ratings.json` holds the cheat sheet scores, worked out ahead of time so they show at once. `index.html` is just those files put together.
 - **You can prove that.** `python make.py --check` compares them. GitHub does the same on every change, under Actions.
 
 ## Finding your way around
@@ -44,7 +44,7 @@ You don't have to take anyone's word for it:
 | `how-the-numbers-are-made` | How the numbers are read from the game |
 | `mod` | The optional in-game mod |
 
-After changing something, run `python make.py`, then `node tests/run.js`. There's nothing to install for either besides Python and Node.
+After changing something, run `python make.py`, then `node tests/run.js`. If the change could move a cheat sheet score (game data, damage math, the scoring), also run `node tests/make-ratings.js` and `python make.py` again; `node tests/make-ratings.js --check` tells you if you forgot. There's nothing to install for either besides Python and Node.
 
 ## Where the numbers come from
 

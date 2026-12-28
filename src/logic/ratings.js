@@ -37,7 +37,9 @@ function rateWeapon(weapon) {
   };
 }
 
-const ratingCache = {}; // slot, class crit and horde toughness -> weapon id -> { raw, peaks, score, burst }
+// slot, class crit and horde toughness -> weapon id -> { raw, peaks, score, burst }
+// Starts with the scores tests/make-ratings.js saved, so they show at once instead of being worked out on every visit.
+const ratingCache = { ...SAVED_RATINGS };
 
 // Every score is on Havoc 40, whatever difficulty you picked: on easy ones hordes fall over to anything, so half the
 // weapons look great.

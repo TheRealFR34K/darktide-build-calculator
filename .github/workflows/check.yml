@@ -11,3 +11,5 @@ jobs:
         run: python3 make.py --check
       - name: Do the numbers still match the game?
         run: node tests/run.js
+      - name: Are the saved cheat sheet scores up to date?
+        run: node tests/make-ratings.js --check
