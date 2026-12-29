@@ -177,18 +177,28 @@ function damageAt(weapon, attack, rival, upgrades, switched) {
     stats.power_level_modifier = (stats.power_level_modifier ?? 1) + firstAttack.power * share;
   }
 
-  // Horde enemies die before bleed or burn matters, so it only counts on tougher ones.
+  // Bleed and burn from blessings and talents only count on tougher enemies. The weapon's own poison and fire count on
+  // hordes too, for whatever the hits leave alive (see tickDamagePerSecond).
   const ticks =
     rival.crowd > 1 ? [] : upgrades.flatMap(upgrade => upgrade.ticks).filter(t => !t.onSpecial || attack.isPowered);
   if (attack.kind === "flame") ticks.push(ownFire(weapon));
   const { poison } = weapon;
   const poisonTick = poison && GAME.ticks.find(option => option.id === poison.tick);
-  if (poison && rival.crowd === 1) {
+  if (poison && (rival.crowd === 1 || !attack.ranged)) {
     const perHit = isPoisonMode(attack) ? poison.specialStacks : poison.stacks;
     const perSecond = ((perHit + poison.weakspotStacks) * attackSpeed(stats, weapon)) / averageSwing;
     ticks.push({ tick: poisonTick, stacks: averageStacks(perSecond, poisonTick.m, rival) });
   }
-  if (weapon.charge && rival.crowd === 1) ticks.push(maceFire(weapon, stats, averageSwing, rival));
+  if (weapon.charge) ticks.push(maceFire(weapon, stats, averageSwing, rival));
+  // Burn shells (Combat Shotgun Mk IX's special): every shell adds burn.
+  if (attack.kind === "special shell" && BURN_SHELLS[weapon.id]) {
+    const burn = GAME.ticks.find(option => option.id === "flamer_assault");
+    const perSecond = (BURN_SHELLS[weapon.id] * attackSpeed(stats, weapon)) / averageSwing;
+    ticks.push({ tick: burn, stacks: averageStacks(perSecond, burn.m, rival) });
+  }
+  // Every Phosphor Pistol shot's blast burns what it hits. One stack at most, and each shot keeps it going.
+  if (weapon.id.startsWith("phosphor"))
+    ticks.push({ tick: GAME.ticks.find(option => option.id === "phosphor_burn"), stacks: 1 });
   const isOn = id => ticks.some(({ tick }) => tick.id === id);
   const hit = {
     versusEnemy: true,
@@ -206,19 +216,26 @@ function damageAt(weapon, attack, rival, upgrades, switched) {
   const mass =
     rival.mass * (stats.consumed_hit_mass_modifier ?? 1) * (stats.consumed_hit_mass_modifier_on_weakspot_hit ?? 1);
 
+  // In a horde, poison or fire only matters for what the hit leaves alive: a gun that kills each enemy outright
+  // gets nothing from it.
+  let leftAlive = 1;
+  if (rival.crowd > 1 && ticks.length && rival.health) {
+    const perEnemy = swingResult(weapon, attack, swings[0], stats, rival.armour, { ...hit, freeKills: 0 }).damage / (swings[0].hits || 1);
+    leftAlive = Math.max(0, Math.min(1, 1 - perEnemy / rival.health));
+  }
   const tickDamagePerSecond = enemies => {
     let damage = 0;
     for (const { tick, stacks, onCrit } of ticks) {
       // If only crits put it on, it runs out between them.
       const critGap = averageSwing / attackSpeed(stats, weapon) / critChance(stats, weapon, swings[0].critChance);
       const uptime = onCrit ? Math.min(1, tick.dur / critGap) : 1;
-      damage += (enemies * uptime * buildUpShare(fight) * tickDamage(tick, stacks, rival.armour, stats, hit)) / tick.every;
+      damage += (enemies * leftAlive * uptime * buildUpShare(fight) * tickDamage(tick, stacks, rival.armour, stats, hit)) / tick.every;
     }
     return damage;
   };
 
   if (weapon.slot === "melee" && rival.crowd === 1) {
-    return damageInOpenings(weapon, attack, stats, rival, hit, fight.heads) + tickDamagePerSecond(1);
+    return damageInOpenings(weapon, attack, stats, rival, hit, fight.heads) + tickDamagePerSecond(1) + thrownPoison(weapon, attack, rival, stats, fight.heads);
   }
 
   const damageOn = (target, armour) => damagePerSecond(weapon, attack, stats, armour, target, rival.crowd, mass) || 0;
@@ -229,7 +246,22 @@ function damageAt(weapon, attack, rival, upgrades, switched) {
   if (attack.isCharged) damage = damageWithMaceBlasts(weapon, attack, stats, rival, damage);
   if (weapon.slot === "ranged") damage = damageWithReloads(weapon, attack, stats, damage) ?? damage;
 
-  return damage + tickDamagePerSecond(Math.min(rival.crowd, enemiesHit(swings[0].profile, stats, mass, weapon)));
+  if (attack.blessedBolts && rival.crowd === 1) damage += sanctificationPerSecond(weapon, attack, stats);
+
+  // The Phosphor Pistol's blast burns everyone inside it, not just who the shot went through.
+  let burning = Math.min(rival.crowd, enemiesHit(swings[0].profile, stats, mass, weapon));
+  if (weapon.id.startsWith("phosphor")) burning = Math.max(burning, enemiesWithin(BLAST_SIZES[weapon.id].blast[0], rival.crowd));
+  return damage + tickDamagePerSecond(burning);
+}
+
+// Blessed bolts put Sanctification on: it ticks once a second while stacks last, up to 20, on a Havoc 40 Crusher.
+function sanctificationPerSecond(weapon, attack, stats) {
+  const health = healthNow(enemiesById.chaos_ogryn_executor);
+  const perTick = Math.min(200, health * 0.025) * multiplier(stats, "burning_damage");
+  const clip = clipSize(weapon, stats);
+  const cycle = (clip * attack.swings[0].time) / attackSpeed(stats, weapon) + reloadTime(weapon, stats);
+  const ticks = Math.min(20, HOLY_FROM_BOLT * attack.blessedBolts);
+  return perTick * Math.min(1, ticks / cycle);
 }
 
 const isPoisonMode = attack => attack.isPowered || attack.kind === "special shot";
@@ -247,12 +279,19 @@ function averageStacks(perSecond, most, rival) {
 const CLOSE_NEIGHBOURS = 2;
 
 // Needle Pistols against a crowd: one dart per enemy, and the poison finishes the job.
+const DART_BLAST = 0.825;
 function poisonedDamage(weapon, attack, stats, rival, tick, perSecond) {
   const { stacks, specialStacks, weakspotStacks } = weapon.poison;
   const landed = (isPoisonMode(attack) ? specialStacks : stacks) + weakspotStacks / 2;
   const seconds = secondsPerSwing(attack.swings[0], stats) / attackSpeed(stats, weapon);
   const { total } = wholeTickDamage(tick, Math.floor(landed), rival.armour, stats);
-  const damage = Math.min(rival.health, perSecond * seconds + total);
+  let damage = Math.min(rival.health, perSecond * seconds + total);
+  // With the special on, every dart blows up where it stops (needlepistol_dart_aoe, 0.825 m) and gives everyone in the
+  // blast 1 more stack of poison (needlepistol_explosion_1). The blast's own hit is tiny and left out.
+  if (isPoisonMode(attack) && rival.crowd > 1) {
+    const neighbours = enemiesWithin(DART_BLAST, rival.crowd) - 1;
+    damage += neighbours * Math.min(rival.health, wholeTickDamage(tick, 1, rival.armour, stats).total);
+  }
   const deathBlast = isPoisonMode(attack) && weapon.poison.deathBlast;
   if (!deathBlast) return damage / seconds;
 
@@ -300,6 +339,24 @@ function damageWithMaceBlasts(weapon, attack, stats, rival, perSecond) {
 }
 
 // Shivs: every elite or special you kill gives a throw back, so you can start on the next one with it.
+// The Dual Shivs' opening throw poisons: 4 stacks, 2 more on a weak spot. Only the ticks that land while the enemy
+// is still alive count: an elite lasts ELITE_LASTS seconds, a boss lives through all of it.
+function thrownPoison(weapon, attack, rival, stats, heads) {
+  if (!attack.opener || !weapon.id.startsWith("dual_shivs") || weapon.acts[attack.opener.action]?.k !== "weapon_throw") return 0;
+  const tick = GAME.ticks.find(option => option.id === SHIV_POISON.tick);
+  const stacks = Math.min(tick.m, SHIV_POISON.stacks + 2 * heads);
+  const whole = wholeTickDamage(tick, stacks, rival.armour, stats);
+  if (rival.armour === UNYIELDING) return whole.total / whole.seconds;
+  const fullTicks = Math.ceil(tick.dur / tick.every - 1e-6);
+  let damage = 0;
+  for (let index = 1; index * tick.every <= ELITE_LASTS; index++) {
+    const left = index <= fullTicks ? stacks : stacks - (index - fullTicks);
+    if (left <= 0) break;
+    damage += tickDamage(tick, left, rival.armour, stats);
+  }
+  return damage / ELITE_LASTS;
+}
+
 function openWithThrow(weapon, combo, rival) {
   const [name, action] = Object.entries(weapon.acts).find(([, option]) => option.k === "weapon_throw") || [];
   if (!action || rival.armour === UNYIELDING) return null;
@@ -568,7 +625,7 @@ function blessedClip(weapon, attacks) {
   const seconds = weapon.clip * blessed.swings[0].time;
   const count = Math.min(weapon.clip, Math.floor((faith + regen * seconds) / cost));
   const bolts = Array.from({ length: weapon.clip }, (_, index) => (index < count ? blessed : plain).swings[0]);
-  return { ...blessed, label: `${count} blessed bolts, then plain ones`, swings: bolts };
+  return { ...blessed, label: `${count} blessed bolts, then plain ones`, swings: bolts, blessedBolts: count };
 }
 
 function everyAttack(weapon, attacks, rival) {
@@ -596,6 +653,7 @@ function everyAttack(weapon, attacks, rival) {
 }
 
 // Attacks this far behind with no perks or blessings never catch up, so they aren't worth trying everything on.
+const BARE_WEAPONS = true;
 const WORTH_TRYING = 0.6;
 const FINALISTS = 3;
 
@@ -610,7 +668,7 @@ function averageShare(upgrade, fight) {
 }
 
 // Picks the best perks, the best blessings to go with them, then the perks again to suit those. Returns { damage, attack, perks, blessings }.
-function bestBuildAgainst(weapon, attacks, rival) {
+function bestBuildAgainst(weapon, attacks, rival, bareOnly = BARE_WEAPONS) {
   let best = { damage: 0, perks: [], blessings: [] };
   const bare = everyAttack(weapon, attacks, rival).map(attack => ({
     attack,
@@ -634,6 +692,9 @@ function bestBuildAgainst(weapon, attacks, rival) {
   // A quick look at every attack first. The best perks for an armour hardly change between attacks, so pick those once.
   const strongest = bare.find(({ damage }) => damage === bestBare)?.attack;
   if (!strongest) return best;
+  // The cheat sheet scores the bare weapon (FR34K, Dec 29 2026): with no perks or blessings, so anything you add on the
+  // Build tab can only raise a score.
+  if (bareOnly) return { damage: bestBare, attack: strongest, perks: [], blessings: [], shares: [] };
   const usualPerks = bestPair(strongest, allPerks, [], 4).pair;
   const reached = bare
     .filter(({ damage }) => damage >= bestBare * WORTH_TRYING)

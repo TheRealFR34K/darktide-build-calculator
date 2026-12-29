@@ -56,6 +56,41 @@ function withDumpStat(weapon, stat) {
   return copy;
 }
 
+// The cheat sheet's weapon: every stat at 76% (FR34K, Dec 29 2026). That's the same total as a real maxed weapon,
+// four bars at 80% and one at 60%. The game moves in a straight line between bar values, so 76% is a fifth of the way
+// from each stat's 80% number to its 60% one, for all five stats at once.
+const EVEN_BARS = 0.76;
+const evenWeapons = {};
+function atEvenBars(weapon) {
+  if (!weapon.dump) return weapon;
+  if (evenWeapons[weapon.id]) return evenWeapons[weapon.id];
+  const share = (0.8 - EVEN_BARS) / (0.8 - 0.6);
+  const copy = structuredClone({ ...weapon, dump: null });
+  copy.dump = weapon.dump;
+  const move = (target, key, at80, at60) => {
+    if (typeof at60 === "number" && typeof at80 === "number") target[key] += share * (at60 - at80);
+    else if (at60 && at80 && typeof at60 === "object" && typeof at80 === "object")
+      for (const inner of Object.keys(at60)) if (inner in at80) move(target[key], inner, at80[inner], at60[inner]);
+  };
+  for (const changes of Object.values(weapon.dump)) {
+    for (const [path, values] of Object.entries(changes || {})) {
+      const original = path ? path.split("/").reduce((part, key) => part?.[key], weapon) : weapon;
+      const target = path ? path.split("/").reduce((part, key) => part?.[key], copy) : copy;
+      if (!original || !target) continue;
+      for (const [key, at60] of Object.entries(values)) move(target, key, original[key], at60);
+    }
+  }
+  return (evenWeapons[weapon.id] = copy);
+}
+
+// The cheat sheet's weapon: a real maxed roll, four bars at 80% and the 60% on whichever bar costs this weapon's scores
+// the least (FR34K, Dec 29 2026). tests/make-dump-picks.js works out which, into data/dump-picks.json. A weapon with
+// no pick yet gets every bar at 76%, the same total.
+function cheatSheetRoll(weapon) {
+  const pick = DUMP_PICKS[weapon.id];
+  return pick ? withDumpStat(weapon, pick) : atEvenBars(weapon);
+}
+
 function applyDumpStats() {
   Object.assign(weaponsById, baseWeapons);
   for (const hand of HANDS) {

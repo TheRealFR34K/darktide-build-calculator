@@ -14,16 +14,96 @@ function isMainAttack(weapon, attack) {
 function isBurstAttack(weapon, attack) {
   if (attack.isPowered) return true;
   if (weapon.slot !== "melee" || attack.kind === "push") return false;
-  return /rev finish|rev tick|powered|stick/.test(attack.kind || "") || /special/i.test(attack.label);
+  return /rev finish|rev tick|powered|stick/.test(attack.kind || "") || /special|blast/i.test(attack.label);
 }
 
-function rateWeapon(weapon) {
+// A gun's burst: one full clip into a Havoc 40 Crusher (Carapace all over), no perks, blessings or crits.
+// Guns with a special shot (the Stakethrower's blessed bolt, a shotgun's special shell) open the clip with one of
+// those, and the rest of the clip is plain shots.
+const shotDamage = (weapon, attack) =>
+  attack.swings.reduce(
+    (total, swing) => total + swingResult(weapon, attack, swing, {}, CARAPACE, { critShare: 0 }).damage,
+    0,
+  );
+
+function clipIntoCarapace(weapon, attack, special) {
+  const [first] = attack.swings;
+  const { ammo, peril } = weapon.acts[first.action];
+  if (!peril && (!weapon.clip || !ammo)) return 0;
+  const perShot = shotDamage(weapon, attack);
+  // Staffs have no clip: a Psyker with no build casts from 0 to 100% Peril, the same count as the damage per second uses.
+  const shots = peril
+    ? Math.ceil(1 / perilPerCast(weapon, first, {}) - 1e-6)
+    : Math.ceil(clipSize(weapon, {}) / ammo - 1e-6);
+  if (special && shots > 1)
+    return shotDamage(weapon, special) + builtInDot(weapon, special, 1) + perShot * (shots - 1) + builtInDot(weapon, attack, shots - 1);
+  return perShot * shots + builtInDot(weapon, attack, shots);
+}
+
+// What a weapon's own poison or fire does to a Carapace body once the hits stop, left to run out.
+// Only what's built into the weapon: blessings and talents don't count here.
+const KNIVES_THROWN = 3;
+// Sanctification (the "holy" debuff, weapon_buff_templates.lua): one tick a second, each taking a stack off, so 8 stacks
+// is 8 ticks. A tick runs at power 2.5% of the enemy's health, at most 200, and every armour takes all of it.
+// Below power 200 the game's damage is power x 500 / 500 (damage_profile.lua), so a tick does its power in damage.
+// It depends on health, so it's measured on a Havoc 40 Crusher. Like every burst, the Crusher never dies and keeps its
+// full health, so every tick lands at full strength until the stacks run out.
+const HOLY_FROM_BOLT = 8; // crossbow_special_bolt: holy = 8
+function sanctification(stacks) {
+  const health = healthNow(enemiesById.chaos_ogryn_executor);
+  return stacks * Math.min(200, health * 0.025) * multiplier({}, "burning_damage");
+}
+// Burn shells: 0.45 burn a pellet, at most 6 a shell (shotgun_burninating_special in shotgun_shotshell_templates.lua).
+// 18 pellets all landing up close gives the 6.
+const BURN_SHELLS = { shotgun_p1_m3: 6 };
+// The Dual Shivs' thrown knives poison: 4 stacks a hit, more on weak spots and crits, which the burst doesn't count
+// (dual_shivs_p1_throwing_knives_poison in weapon_buff_templates.lua).
+const SHIV_POISON = { tick: "neurotoxin_interval_buff3", stacks: 4 };
+
+function builtInDot(weapon, attack, hits) {
+  let found = null;
+  if (weapon.id.startsWith("dual_shivs") && attack.kind === "throw") {
+    const tick = GAME.ticks.find(option => option.id === SHIV_POISON.tick);
+    found = { tick, stacks: Math.min(tick.m, SHIV_POISON.stacks * hits) };
+  } else if (attack.kind === "special shot" && weapon.id.startsWith("crossbow")) {
+    return sanctification(HOLY_FROM_BOLT);
+  } else if (weapon.id.startsWith("phosphor") && hits > 0) {
+    found = { tick: GAME.ticks.find(option => option.id === "phosphor_burn"), stacks: 1 };
+  } else if (attack.kind === "special shell" && BURN_SHELLS[weapon.id]) {
+    found = { tick: GAME.ticks.find(option => option.id === "flamer_assault"), stacks: BURN_SHELLS[weapon.id] };
+  } else if (weapon.poison) {
+    const tick = GAME.ticks.find(option => option.id === weapon.poison.tick);
+    const perHit = isPoisonMode(attack) ? weapon.poison.specialStacks : weapon.poison.stacks;
+    found = { tick, stacks: Math.min(tick.m, perHit * hits) };
+  } else if (attack.kind === "flame") {
+    found = ownFire(weapon);
+  } else if (weapon.charge && weapon.slot === "melee") {
+    const tick = fireOf(weapon);
+    found = { tick, stacks: Math.min(weapon.charge.most, weapon.charge.stacks * hits) };
+  }
+  if (!found || !found.tick || !found.stacks) return 0;
+  return wholeTickDamage(found.tick, found.stacks, CARAPACE, {}).total;
+}
+
+function rateWeapon(weapon, roll = cheatSheetRoll) {
+  weapon = roll(weapon);
   const attacks = attacksOf(weapon);
   const main = attacks.filter(attack => isMainAttack(weapon, attack));
 
-  const burstHits = attacks
-    .filter(attack => isBurstAttack(weapon, attack))
-    .flatMap(attack => attack.swings.map(swing => hitDamage(swing.profile, 1, CARAPACE, {})));
+  const burstHits =
+    weapon.slot === "melee"
+      ? attacks
+          .filter(attack => isBurstAttack(weapon, attack))
+          .flatMap(attack =>
+            attack.swings.map(swing => {
+              // Thrown knives: three throws at the one target, then their poison runs out.
+              const hits = attack.kind === "throw" ? KNIVES_THROWN : 1;
+              return hits * hitDamage(swing.profile, 1, CARAPACE, {}) + builtInDot(weapon, attack, hits);
+            }),
+          )
+      : main
+          .filter(attack => !/^special/.test(attack.kind))
+          .map(attack => clipIntoCarapace(weapon, attack, main.find(other => /^special/.test(other.kind) && other.label.startsWith(attack.label))));
 
   const [dodges, dodgeDistance] = weapon.dodge || [0, 0];
   const peaks = Object.fromEntries(rivals().map(rival => [rival.name, bestBuildAgainst(weapon, main, rival)]));
@@ -72,8 +152,8 @@ function ratingKey(slot) {
 }
 
 // Flak is mostly elites, but Scab and Dreg Bruisers come in hordes, and Moebian 21st puts armour on every Groaner and Poxwalker.
-// So hordes count for a quarter of the score. How much each enemy counts is a guess.
-const FLAK_PARTS = { "Flak elite": 7, Vanguard: 2, "Scab horde": 1, "Dreg horde": 1, "Groaner horde": 1 };
+// So it is half one tough enemy, half hordes (FR34K, Dec 29 2026). How the halves split between enemies is a guess.
+const FLAK_PARTS = { "Flak elite": 7, Vanguard: 2, "Scab horde": 3, "Dreg horde": 3, "Groaner horde": 3 }; // half one tough enemy, half hordes
 
 // A Scab Vanguard is Flak behind a Carapace shield with its own health (renegade_vanguard_shield_template.lua).
 const VANGUARD_SHIELD = 700 / (700 + 1675);

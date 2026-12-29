@@ -1,18 +1,18 @@
 // "Cheat sheet": every weapon the class can use, with scores, blessings and perks.
 
 const HORDE_SCORING = `<b>Unarmoured and Infested</b> are damage per second into a Havoc 40 horde, whatever difficulty you picked, with half
-  your hits on heads. <b>Flak</b> is three quarters one tough enemy, Vanguards and their Carapace shields included, and one quarter hordes of Scab Bruisers, Dreg Bruisers and Armoured Groaners.`;
+  your hits on heads. <b>Flak</b> is half one tough enemy, Vanguards and their Carapace shields included, and half hordes of Scab Bruisers, Dreg Bruisers and Armoured Groaners. A weapon's own poison and fire count against every enemy, hordes included, for whatever its hits leave alive.`;
 const REAL_FIGHTS = `Everyone gets the same guesses: ${percent(USUAL.headshots)} headshots on tough enemies, a dodge every
   ${EVERY.dodge} seconds, a block every ${EVERY.block}, and time lost to moving. Each blessing's share comes from what sets it
   off, how long it lasts and how fast the weapon hits.`;
 const OTHER_COLUMNS =
   "Every weapon gets its best mode, so specials, parries, push attacks and bashes can only raise a score. " +
-  "Mobility is dodges times how far they go. Carapace burst is the best single body hit, with no perks or blessings.";
+  "Mobility is dodges times how far they go. Carapace burst (special hit) is the best single revved, powered or special melee hit (for Dual Shivs, three thrown knives). Carapace burst (full clip) is a whole clip from a gun, before you reload. For a staff it's every cast from 0 to 100% Peril, on a Psyker with no talents. Both go into a Havoc 40 Crusher, which is Carapace all over, with no perks, blessings or crits, plus any poison, fire or Sanctification built into the weapon, left to run out. The Crusher never dies: damage keeps stacking past its health until the clip, hit or damage over time runs out.";
 const MELEE_SCORING = `${HORDE_SCORING} <b>The rest</b> are one tough enemy: you dodge its attack with your special ready, then
   land what you can before the next one. ${REAL_FIGHTS} ${OTHER_COLUMNS} Stamina is what the weapon adds to your class's own.`;
 const RANGED_SCORING = `${HORDE_SCORING} <b>The rest</b> are damage per second into one enemy. Reloading counts, staffs have to
   quell at 100% Peril,
-  and a Meltagun has to sweep its beam from one enemy to the next.
+  and a Meltagun has to sweep its beam from one enemy to the next. A shot that goes through enemies hits as many as the game lets it: a Havoc 40 horde is packed shoulder to shoulder, so a straight line still finds bodies. A shot that explodes (bolts, plasma, phosphor, needle darts with the special on) also hits everyone inside its blast, using the blast sizes from the game.
   ${REAL_FIGHTS} ${OTHER_COLUMNS}`;
 
 const SCORE_MEANINGS = [
@@ -35,12 +35,22 @@ function scoreGuide() {
   return `
     <div class="card score-guide">
       <h2>What the scores mean</h2>
+      <p><b>These scores aren't how well a weapon plays in a real match.</b> Each one is how hard the weapon's damage hits
+        that one enemy type, compared with the best weapon in that column. It's not the best weapon in the game: each
+        column has its own top weapon. Your combos, dodges, stamina and build
+        still decide how it plays: a weapon with great scores will still get you killed if you don't know its combos.</p>
       <div class="score-bars">${bars.join("")}</div>
-      ${note(`Each bar is roughly how much damage the weapon does compared with the best one in the game. Mobility compares
+      ${note(`Each bar is roughly how much damage the weapon does compared with the best one in that column. Mobility compares
         dodging instead.`)}
       <ul>${meanings.join("")}</ul>
-      <p><b>A 5 isn't bad.</b> It's half of the very best, and a weapon with 5s everywhere is a jack of all trades. Click
+      <p><b>A 5 isn't bad.</b> It's half of the column's best, and a weapon with 5s everywhere is a jack of all trades. Click
         a heading to see the best your class can use: if that's a 6, a 5 is a great pick.</p>
+      <p><b>Why some good weapons score low:</b> one standout weapon can push a whole column down. The Plasma Gun is 12th
+        of 66 guns on Carapace and still shows a 2, because the Meltagun leads that column by a mile. Click the heading
+        to see where a weapon really ranks, or turn on <b>Ignore meta</b> to score everyone against the best weapon that
+        isn't a Meltagun or Duelling Sword.</p>
+      ${note(`Checked in game: the damage behind these scores was tested hit by hit in the Psykhanium for the Chainsword,
+        Chainaxe, Eviscerator and Plasma Gun, and it matches the game.`)}
     </div>`;
 }
 
@@ -48,7 +58,8 @@ function scoreGuide() {
 const SORTS = {
   ...Object.fromEntries(RATING_NAMES.map(name => [name, (weapon, rating) => [rating.score[name], rating.raw[name]]])),
   Dodges: weapon => [Math.floor((weapon.dodge?.[0] || 0) + 1e-6)],
-  "Carapace burst": (weapon, rating) => [rating.burst],
+  "Carapace burst (special hit)": (weapon, rating) => [rating.burst],
+  "Carapace burst (full clip)": (weapon, rating) => [rating.burst],
   Stamina: weapon => [weapon.stam || 0],
   "Clip / reserve": weapon => [Math.floor(weapon.clip + 1e-6), Math.floor(weapon.res + 1e-6)],
 };
@@ -73,7 +84,7 @@ function starButton(weapon, isOn) {
 function cheatSheetPage() {
   const { slot, search } = view;
   const isRanged = slot === "ranged";
-  const columns = [...RATING_NAMES, "Dodges", "Carapace burst", isRanged ? "Clip / reserve" : "Stamina"];
+  const columns = [...RATING_NAMES, "Dodges", isRanged ? "Carapace burst (full clip)" : "Carapace burst (special hit)", isRanged ? "Clip / reserve" : "Stamina"];
   const sort = columns.includes(view.sort) ? view.sort : columns[0];
   const ratings = ratingsOrWait(slot);
   if (!ratings) return note("Trying every weapon with every perk and blessing...");
@@ -131,10 +142,10 @@ function cheatSheetPage() {
     <p class="havoc-note"><b>These scores are for Havoc 40, the hardest the game gets.</b> They show at a glance what holds
       up there and what doesn't. On lower difficulties, especially against hordes, a weapon with a 2 might do just fine.</p>
     ${note(`${weapons.length} ${slot} weapons ${escapeHtml(currentClass().name)} can equip, scored 1 to 10 against every ${slot}
-      weapon in the game, other classes' included${view.ignoreMeta ? `, except the ${META_FAMILIES[slot]}` : ""}. A 10 means nothing beats it by more than about 5%. Each score is that
-      weapon built for exactly that armour, with its best perks, blessings and special mode. Bonuses only count for as much
-      of the time as they'd really be running. <b>Hover or tap a score to see the build, and click a
-      heading to sort by it. Star a weapon to keep it at the top.</b>`)}
+      weapon in the game, other classes' included${view.ignoreMeta ? `, except the ${META_FAMILIES[slot]}` : ""}. A 10 means nothing beats it by more than about 5%. Each score is the
+      bare weapon: no perks or blessings, a real maxed roll (four bars at 80%, and the 60% on whichever bar costs that weapon least), using its best attack or
+      special mode for that armour. So any perk or blessing you add can only raise it. <b>Hover or tap a score to see the
+      attack, and click a heading to sort by it. Star a weapon to keep it at the top.</b>`)}
     ${note(isRanged ? RANGED_SCORING : MELEE_SCORING)}
     ${scoreGuide()}
     <div class="sortable">${table(["Weapon", ...columns.map(name => sortHeading(name, sort)), ""], rows)}</div>

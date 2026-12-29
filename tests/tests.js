@@ -601,8 +601,11 @@ function testPeaks(check) {
   }
   Object.assign(view, { slot: "melee", search: "", sort: "Infested", worstFirst: false });
   useBuild("veteran", { diff: DIFFICULTIES.at(-1).id });
-  const axe = weaponRatings("melee").combataxe_p2_m1;
-  const blessings = axe.peaks.Infested.blessings.map(blessing => blessing.name);
+  // The cheat sheet scores bare weapons now, so ask the blessing search itself.
+  const weapon = baseWeapons.combataxe_p2_m1;
+  const main = attacksOf(weapon).filter(attack => isMainAttack(weapon, attack));
+  const infested = rivals().find(rival => rival.name === "Infested");
+  const blessings = onDifficulty(SCORED_ON, () => bestBuildAgainst(weapon, main, infested, false)).blessings.map(blessing => blessing.name);
   check(blessings.includes("Brutal Momentum"), `Scores: a Tactical Axe for hordes picked ${blessings}`);
 }
 
@@ -1344,7 +1347,9 @@ function testQuelling(check) {
     for (const attack of attacksOf(weapon).filter(each => isMainAttack(weapon, each))) {
       const [swing] = attack.swings;
       const peril = perilPerCast(weapon, swing, {});
-      check(peril > 0.03 && peril < 0.3, `Quelling: ${weapon.id} ${attack.label} builds ${peril} Peril`);
+      // A charged stream (Inferno Staff) costs Peril per hit of the stream, so far less each than a cast.
+      const isStream = weapon.acts[swing.action].k === "flamer_gas" && !!chargeBefore(weapon, swing.action);
+      check(peril > (isStream ? 0.01 : 0.03) && peril < 0.3, `Quelling: ${weapon.id} ${attack.label} builds ${peril} Peril`);
       const withQuelling = damageWithReloads(weapon, attack, {}, 100);
       check(withQuelling > 30 && withQuelling < 95, `Quelling: ${weapon.id} ${attack.label} keeps ${withQuelling}% of its damage`);
       const lessPeril = damageWithReloads(weapon, attack, { warp_charge_amount: 0.6 }, 100);

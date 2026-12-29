@@ -10,6 +10,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 SRC = ROOT / "src"
 RATINGS = ROOT / "data" / "ratings.json"
+DUMPS = ROOT / "data" / "dump-picks.json"
 
 # Order matters: each file can use the ones before it.
 SCRIPTS = [
@@ -69,6 +70,7 @@ def make_page(data=ROOT / "data" / "game.json", extra_script=""):
         "{{data}}": read(data).strip().replace("</", "<\\/"),
         # The cheat sheet scores, worked out ahead of time by tests/make-ratings.js.
         "{{ratings}}": (read(RATINGS).strip() if RATINGS.exists() else "{}").replace("</", "<\\/"),
+        "{{dumps}}": read(DUMPS).strip() if DUMPS.exists() else "{}",
     }
     page = read(SRC / "page.html")
     for placeholder, content in parts.items():

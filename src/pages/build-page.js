@@ -83,7 +83,7 @@ function weaponScores(hand, weapon) {
       ${row("With build", names.map(name => scoreBadge(built[name]) + change(name)))}
     </table></div>
     <p class="scores">Mobility ${scoreBadge(base.Mobility)}</p>
-    ${note(`Base is the cheat sheet's score, with the best perks and blessings for each armour. With build uses your own perks,
+    ${note(`Base is the cheat sheet's score: the weapon with no perks or blessings. With build adds your own perks,
       blessings, dump stat, curios and talents, so it can go past 10. Both are always on Havoc 40. Bonuses that come and go count for how often they'd really be up.`)}
     ${weapon.slot === "melee" ? viewSwitch("perfectParries", "Count perfect parries") : ""}`;
 }

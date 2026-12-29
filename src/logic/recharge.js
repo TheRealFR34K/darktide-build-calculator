@@ -99,7 +99,11 @@ function quellSeconds(item, stats, peril) {
 // Peril from one staff cast, charging included.
 function perilPerCast(weapon, swing, stats) {
   const cast = (weapon.acts[swing.action].peril || 0) * multiplier(stats, "warp_charge_immediate_amount");
-  const charging = (chargeBefore(weapon, swing.action)?.peril || 0) * multiplier(stats, "warp_charge_over_time_amount");
+  const action = weapon.acts[swing.action];
+  // A charged stream pays for its charge once, over all its hits.
+  const shared = action.k === "flamer_gas" && action.fr ? streamHits(action) : 1;
+  const charging =
+    ((chargeBefore(weapon, swing.action)?.peril || 0) / shared) * multiplier(stats, "warp_charge_over_time_amount");
   return (cast + charging) * multiplier(stats, "warp_charge_amount");
 }
 

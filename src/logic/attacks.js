@@ -262,6 +262,9 @@ function singleAttacks(weapon) {
             action: name,
             profile,
             blast: profiles.find(other => other.l === kind + " blast"),
+            blastEdge: profiles.find(other => other.l === kind + " blast edge"),
+            killBlast: profiles.find(other => other.l === kind + " blast on a kill"),
+            exitBlast: profiles.find(other => other.l === kind + " exit blast"),
             critChance: critOf(action),
             time: shotTime(weapon, name, kind),
             charge: chargeBefore(weapon, name)?.cd,
@@ -348,6 +351,12 @@ function shotTime(weapon, name, kind) {
 
   const isAutomatic = action.fr && !action.ms;
   const charge = chargeBefore(weapon, name);
+  // The Inferno Staff's charged flame: charge up, then a stream that hits every fire_time until the charge drains.
+  // The charge-up is shared out over the stream's hits.
+  if (charge && isAutomatic && action.k === "flamer_gas") {
+    const hits = streamHits(action);
+    return (charge.cd / charge.ts + hits * action.fr) / hits;
+  }
   if (charge) return isAutomatic ? null : chargedShotTime(weapon.acts, action, charge, name);
   if (isAutomatic) return action.fr;
 
@@ -461,6 +470,49 @@ function damageWithReloads(weapon, attack, stats, perSecond) {
   return (perSecond * shooting) / (shooting + reload + ventingTime(weapon, swing, stats, shots));
 }
 
+
+// How fast a charged stream uses up its charge, a second (charge_cost in weapon_charge_templates.lua,
+// forcestaff_p2_m1_flamer_gas: 0.2 to 0.4 by the weapon's stats). Not in the data, so the middle, like its charge time.
+const STREAM_DRAIN = 0.3;
+const streamHits = action => Math.max(1, Math.round(1 / STREAM_DRAIN / action.fr));
+
+// Explosions hit everyone standing close enough. Radius and full-damage radius in metres, from the game's explosion
+// templates (bolter_, plasma_rifle_, phosphor_pistol_ and needlepistol_explosion_templates.lua). Where a radius grows
+// with charge or stats, the middle.
+const BLAST_SIZES = {
+  bolter_p1_m1: { blast: [3, 0.75] },
+  bolter_p1_m2: { blast: [5, 1.8] },
+  boltpistol_p1_m1: { blast: [3, 0.75] },
+  boltpistol_p1_m2: { blast: [5, 1.75] },
+  plasmagun_p1_m1: { blast: [3, 1.25], exit: [2.5, 0.5] },
+  plasmagun_p1_m2: { blast: [5, 2.75], charged: [5.25, 3.3], exit: [4.5, 1.5] },
+  phosphor_pistol_p1_m1: { blast: [1.1, 0.55] },
+};
+// How packed a horde is, in enemies a square metre. A guess: about a body's width apart.
+const HORDE_DENSITY = 0.5;
+const enemiesWithin = (radius, crowd) => Math.min(crowd, 1 + Math.round(HORDE_DENSITY * Math.PI * radius * radius));
+
+// One shot into a horde sets off one explosion: where it stops, where it kills, or, for a shot that goes all the way
+// through (plasma), where it comes out. Full damage inside the close radius, falling off to the edge.
+function hordeBlast(weapon, swing, stats, armour, hit, crowd, most, cleave, perEnemy) {
+  const sizes = BLAST_SIZES[weapon.id];
+  const goesThrough = swing.exitBlast && cleave >= crowd; // came out the far side instead of stopping in someone
+  const profile = goesThrough ? swing.exitBlast : swing.blast || swing.killBlast;
+  if (!profile) return 0;
+  if (!goesThrough && !swing.blast && perEnemy < most) return 0; // only goes off on a kill
+  const [radius, close] = goesThrough ? sizes.exit : (/charged/.test(swing.action) && sizes.charged) || sizes.blast;
+  const blastHit = { ...hit, attackType: undefined, ranged: false, explosion: true, weakspot: false, crit: false };
+  const near = Math.min(most, hitDamage(profile, 1, armour, stats, blastHit));
+  const edgeProfile = goesThrough ? null : swing.blastEdge;
+  // Past the close radius the game scales damage down to the edge: on average about halfway.
+  const edge = edgeProfile
+    ? Math.min(most, (hitDamage(edgeProfile, 1, armour, stats, blastHit) + hitDamage(edgeProfile, 1, armour, stats, { ...blastHit, far: true })) / 2)
+    : near / 2;
+  const everyone = enemiesWithin(radius, crowd);
+  const inClose = Math.min(everyone, enemiesWithin(close, crowd));
+  return inClose * near + (everyone - inClose) * edge;
+}
+
 // Damage from one swing or shot, and any time spent sawing. Attack speed doesn't change how long sawing takes.
 function swingResult(weapon, attack, swing, stats, armour, hit = {}, crowd = 1, enemyMass = 1) {
   ({ hit, armour } = aimedHit(weapon, swing.action, hit, armour));
@@ -493,7 +545,9 @@ function swingResult(weapon, attack, swing, stats, armour, hit = {}, crowd = 1, 
     if (sparks) sparkDamage += sparks.hits * hitDamage(sparks.profile, 1, armour, stats, { ...details, crit: false });
   }
 
-  if (explodesInEnemy(swing, stats, armour, enemyMass, weapon)) {
+  if (crowd > 1 && attack.ranged && !isBlast(attack.kind) && BLAST_SIZES[weapon.id]) {
+    damage += hordeBlast(weapon, swing, stats, armour, hit, crowd, most, cleave, damage / Math.max(1, targets));
+  } else if (explodesInEnemy(swing, stats, armour, enemyMass, weapon)) {
     const blastHit = { ...hit, attackType: undefined, ranged: false, explosion: true, weakspot: false, crit: false };
     const blast = hitDamage(swing.blast, 1, armour, stats, { ...blastHit, hitzone: hit.blastHitzone ?? 1 });
     // A maul's blast hits everyone around the first enemy.

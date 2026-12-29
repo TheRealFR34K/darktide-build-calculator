@@ -25,6 +25,8 @@ const BUGGED_TALENTS = [
   "dauntless_ability_banner",
   "dauntless_ability_holy_grenade",
   "adamant_melee_weakspot_hits_count_as_stagger", // with Skullcrusher on the same enemy
+  "cryptic_force_field_arcs", // its arcs pull enemies toward you, like Voltaic Arcs
+  "dauntless_keystone_radiance_stamina_toughness_on_kill", // a kill with no death animation can be missed
 ];
 
 const TEXT_IS_OFF = [
@@ -163,6 +165,7 @@ const BLESSING_TEXT_IS_OFF = [
   "_consecutive_hits_increases_stagger",
   "forcestaff_p1_followup_shots_ranged_damage",
   "forcestaff_p3_followup_shots_ranged_damage",
+  "_consecutive_melee_hits_same_target_increases_melee_power", // Relentless Strikes: hitting a second enemy wipes the stacks
   "forcestaff_p4_followup_shots_ranged_damage",
 ];
 
@@ -287,6 +290,34 @@ const BUGGED_WEAPONS = [
     what: "The Weapon Special blocks melee attacks only, never bullets. The Shock Maul and Slab Shield specials block both.",
     credit: "Keet",
     card: "novitiate-blade-and-shield-bullets",
+  },
+  {
+    ids: ["powermaul_p2"],
+    kind: "bug",
+    what: "On an enemy that isn't electrocuted yet, the special attack's shock only lands about 5 times in 9: it can end before its one tick.",
+    credit: "Keet",
+    card: "arbites-shock-maul-the-shock-of-the-special-attack",
+  },
+  {
+    ids: ["powersword_2h_p1"],
+    kind: "text",
+    what: "Holding a Heavy attack while sprinting gives +8% Damage a stack, not +8% Strength as the patch notes say, so stagger and cleave don't grow.",
+    credit: "Keet",
+    card: "relic-blade-a-heavy-attack-held-longer-during-a-sprint",
+  },
+  {
+    ids: ["lasgun_p1_m2"],
+    kind: "text",
+    what: "Efficiency halves the Mk IIb's shot cost (2 rounds to 1), not cuts it by 66% like the text says. The other marks do what it says.",
+    credit: "Keet",
+    card: "infantry-lasgun-mk-iib-efficiency",
+  },
+  {
+    ids: ["autogun_p2_m2", "stubrevolver_p1_m1", "boltpistol_p1"],
+    kind: "bug",
+    what: "Less precise crouched than standing still: the crouched spread is the bigger one.",
+    credit: "Keet",
+    card: "spread-less-precise-crouched-than-standing",
   },
   {
     ids: ["transonic_sword_transonic_knife_p1"],
