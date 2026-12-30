@@ -1,6 +1,7 @@
 -- /build <code>  makes a NEW loadout from a calculator code, using gear you own. Free.
 -- /build here <code>  puts it in the loadout you have selected instead. Asks first.
 -- /build export  copies what you have equipped as a calculator code. Only reads, changes nothing.
+-- /build export them | list | <number or name>  copies another player's build (inspected, or here). Also two keybinds.
 -- /build yes     buys missing weapons from Brunt's until the dump stat is right, levels mastery with
 --                the misses, and does the Hadron work that /build listed.
 --                The only thing here that spends, and never more than the quote.
@@ -1189,12 +1190,20 @@ local function loadout_name()
 	return ok and type(name) == "string" and name or ""
 end
 
-local function export(items)
-	local player = Managers.player:local_player(1)
-	local profile = player and player:profile()
+-- target = another player (strike team, or someone you inspected). Their profile is synced to us with
+-- talents and every equipped item's blessings, perks and stats (profile_utils.lua pack/unpack_profile).
+local function export(items, target)
+	local me = Managers.player:local_player(1)
+	local player = target or me
+	local is_me = player == me
+	local profile = player and not player.__deleted and player:profile()
 
 	if not profile or not profile.archetype then
-		return say("I couldn't read your character just now. Try again in a second.")
+		return say(is_me and "I couldn't read your character just now. Try again in a second." or "I can't read that player's build right now. They may have left.")
+	end
+
+	if not is_me then
+		items = nil
 	end
 
 	local archetype = profile.archetype
@@ -1214,7 +1223,7 @@ local function export(items)
 		stim = tree_picks(archetype.specialization_talent_layout_file_path, selected),
 		weapons = {},
 		curios = {},
-		name = loadout_name(),
+		name = is_me and loadout_name() or tostring(profile.name or ""),
 	}
 
 	for i = 1, 2 do
@@ -1251,7 +1260,9 @@ local function export(items)
 
 	mod:info("export: %s", code)
 
-	if ok and put then
+	if ok and put and not is_me then
+		say("%s's build code copied to your clipboard. Paste it on the calculator site.", tostring(profile.name or player:name()))
+	elseif ok and put then
 		say("Build code copied to your clipboard. Paste it on the calculator site.")
 	else
 		say("I couldn't copy it, so here's your build code. Copy it from the chat or the mod's log, then use Paste code on the calculator site.")
@@ -1791,26 +1802,158 @@ local function run_hadron()
 	end)
 end
 
+-- ------------------------------------------------------- other people's builds --
+-- The inspect screen is InventoryBackgroundView opened read-only with that player in context.player
+-- (player_hub_inspect_interaction.lua, player_character_options_view.lua). Remember who it was.
+local inspected, inspect_open
+
+mod:hook_safe(CLASS.InventoryBackgroundView, "init", function (self, settings, context)
+	local player = context and context.player
+
+	if player and context.is_readonly and player ~= Managers.player:local_player(1) then
+		inspected, inspect_open = player, self
+	end
+end)
+
+mod:hook_safe(CLASS.InventoryBackgroundView, "on_exit", function (self)
+	if inspect_open == self then
+		inspect_open = nil
+	end
+end)
+
+local function run_export(target)
+	local function run(items)
+		local ok, err = pcall(export, items, target)
+
+		if not ok then
+			mod:info("export: %s", tostring(err))
+			say("Something stopped the export. Nothing changed. Try again in a second.")
+		end
+	end
+
+	if target then
+		return run(nil)
+	end
+
+	return fetch_items(Managers.player:local_player(1)):next(run, function (err)
+		mod:info("export inventory: %s", type(err) == "table" and table.tostring(err, 3) or tostring(err))
+		run(nil)
+	end)
+end
+
+local function alive(player)
+	return player and not player.__deleted and player:profile() and player
+end
+
+-- Everyone else here: your teammates in a mission, the people in your instance on the Mourningstar.
+local function others()
+	local me, list = Managers.player:local_player(1), {}
+
+	for _, player in pairs(Managers.player:human_players()) do
+		if player ~= me and alive(player) then
+			list[#list + 1] = player
+		end
+	end
+
+	table.sort(list, function (a, b)
+		return string.lower(tostring(a:name())) < string.lower(tostring(b:name()))
+	end)
+
+	return list
+end
+
+local function label(player)
+	local profile = player:profile()
+
+	return string.format("%s (%s)", tostring(player:name()), tostring(profile and profile.name or "?"))
+end
+
+local function export_them()
+	local target = alive(inspected)
+
+	if not target then
+		return say("Inspect someone first, then try again.")
+	end
+
+	run_export(target)
+end
+
+local function export_by(word)
+	local list = others()
+
+	if word == "list" then
+		if #list == 0 then
+			return say("Nobody else is here right now.")
+		end
+
+		for i, player in ipairs(list) do
+			say("%d  %s", i, label(player))
+		end
+
+		return say("Type /build export and a number or part of a name.")
+	end
+
+	local number = tonumber(word)
+
+	if number then
+		if not list[number] then
+			return say("There's no player %d. Type /build export list to see the numbers.", number)
+		end
+
+		return run_export(list[number])
+	end
+
+	local found = {}
+
+	for _, player in ipairs(list) do
+		local profile = player:profile()
+		local names = string.lower(tostring(player:name()) .. " " .. tostring(profile and profile.name or ""))
+
+		if string.find(names, string.lower(word), 1, true) then
+			found[#found + 1] = player
+		end
+	end
+
+	if #found == 1 then
+		return run_export(found[1])
+	end
+
+	if #found == 0 then
+		return say("Nobody here matches \"%s\". Type /build export list to see who's here.", word)
+	end
+
+	say("More than one player matches \"%s\":", word)
+
+	for _, player in ipairs(found) do
+		say("  %s", label(player))
+	end
+end
+
+-- Keybinds (set in the mod's options). Only read, so they work anywhere.
+mod.export_own_key = function ()
+	run_export(nil)
+end
+
+mod.export_them_key = function ()
+	export_them()
+end
+
 mod:command("build", mod:localize("cmd"), function (...)
 	local text = table.concat({ ... }, " ")
 
 	-- Only reads, so it works anywhere, even in a mission.
-	if string.lower(text) == "export" then
-		local player = Managers.player:local_player(1)
+	local word = string.match(text, "^[Ee][Xx][Pp][Oo][Rr][Tt]%s*(.-)%s*$")
 
-		local function run(items)
-			local ok, err = pcall(export, items)
+	if word then
+		local lower = string.lower(word)
 
-			if not ok then
-				mod:info("export: %s", tostring(err))
-				say("Something stopped the export. Nothing changed. Try again on the Mourningstar.")
-			end
+		if lower == "" or lower == "me" then
+			return run_export(nil)
+		elseif lower == "them" then
+			return export_them()
 		end
 
-		return fetch_items(player):next(run, function (err)
-			mod:info("export inventory: %s", type(err) == "table" and table.tostring(err, 3) or tostring(err))
-			run(nil)
-		end)
+		return export_by(lower == "list" and "list" or word)
 	end
 
 	local reason = blocked()

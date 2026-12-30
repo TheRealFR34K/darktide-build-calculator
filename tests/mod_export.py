@@ -37,7 +37,8 @@ require = function (name)
   end
   return auto()
 end
-local mod = { echo = function () end, info = function () end, localize = function (_, k) return k end, command = function () end }
+local mod = { echo = function () end, info = function () end, localize = function (_, k) return k end, command = function () end, hook_safe = function () end }
+CLASS = auto()
 get_mod = function (name) if name == "slash_build" then return mod end end
 table.sort = table.sort
 return mod
