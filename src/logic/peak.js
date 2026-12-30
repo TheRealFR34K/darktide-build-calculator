@@ -244,6 +244,7 @@ function damageAt(weapon, attack, rival, upgrades, switched) {
   if (rival.crowd > 1 && poison && attack.ranged)
     damage = poisonedDamage(weapon, attack, stats, rival, poisonTick, damage);
   if (attack.isCharged) damage = damageWithMaceBlasts(weapon, attack, stats, rival, damage);
+  if (weapon.slash && rival.crowd > 1) damage = damageWithWindSlash(weapon, attack, stats, rival, damage);
   if (weapon.slot === "ranged") damage = damageWithReloads(weapon, attack, stats, damage) ?? damage;
 
   if (attack.blessedBolts && rival.crowd === 1) damage += sanctificationPerSecond(weapon, attack, stats);
@@ -336,6 +337,30 @@ function damageWithMaceBlasts(weapon, attack, stats, rival, perSecond) {
   );
   const perEnemy = Math.min(rival.health, blastDamage + burn);
   return (perSecond * charging + rival.crowd * perEnemy) / (charging + blasting);
+}
+
+// Force Greatsword wind slash (force_sword_2h_p1_buff_templates.lua): kills add charges, which drain one every
+// `drain` seconds. The special spends them all, and the next swing sends one slash down a thin cone (dot_check) that
+// hits every enemy in it, at full damage out to `full` metres. Hordes: swing until the charges reach a level, then
+// activate and slash. Every level is tried and the best kept; a level the kills can't outpace the drain to reach is skipped.
+function damageWithWindSlash(weapon, attack, stats, rival, perSecond) {
+  const { slash } = weapon;
+  const activate = weapon.acts.action_activate_special;
+  const activating = activate.c.start_attack[1] / activate.ts;
+  const swing = attack.swings.reduce((total, s) => total + s.time, 0) / attack.swings.length / attackSpeed(stats, weapon);
+  const halfAngle = Math.acos(slash.cone);
+  const hit = { versusEnemy: true, tags: rival.tags, ranged: true };
+  const charging = perSecond / rival.health - 1 / slash.drain; // charges gained a second, net of the drain
+  let best = perSecond;
+  for (const level of slash.levels) {
+    if (level.at > 0 && charging <= 0) continue;
+    const enemies = Math.min(rival.crowd, 1 + Math.round(HORDE_DENSITY * level.full * level.full * halfAngle));
+    const perEnemy = Math.min(rival.health, hitDamage(level.p, 1, rival.armour, stats, hit));
+    const building = level.at > 0 ? level.at / charging : 0;
+    const swinging = building + swing; // the slash rides on a normal swing
+    best = Math.max(best, (perSecond * swinging + enemies * perEnemy) / (swinging + activating));
+  }
+  return best;
 }
 
 // Shivs: every elite or special you kill gives a throw back, so you can start on the next one with it.

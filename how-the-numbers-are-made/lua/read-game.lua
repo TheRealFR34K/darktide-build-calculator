@@ -434,6 +434,16 @@ function weapon0(name, roll, dump)
   if t.weapon_special_class == "WeaponSpecialExplodeOnImpactCooldown" then
     W.specialCooldown = special.cooldown + special.active_duration
   end
+  -- Force Greatsword wind slash: kills add charges; the special spends them all on one slash down a long, thin cone
+  -- that hits everything in it. More charges, stronger slash (force_sword_2h_p1_buff_templates.lua).
+  local slash = special.slash_settings
+  if slash then
+    W.slash = { range = slash.range, cone = slash.dot_check, most = special.max_charges, drain = special.charge_remove_time, levels = {} }
+    for _, th in ipairs(special.thresholds) do
+      local p = slash.levels[th.name].damage_profile
+      W.slash.levels[#W.slash.levels + 1] = { at = th.threshold, full = p.ranges.min, p = prof(p, {}, slash.power_level or 500, "near") }
+    end
+  end
   for an, a in pairs(t.actions) do
     local charge_level = part_charged[an] or 1
     local x = { k = a.kind, p = {}, si = type(a.start_input) == "string" and a.start_input or nil }
