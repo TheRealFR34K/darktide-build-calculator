@@ -77,7 +77,15 @@ function addTimers(effect, buffs, add) {
 
 const BUG_LABELS = { bug: "Bugged", text: "Text is off" };
 
+// The big label, only for lists that are all bugs (the Known bugs cards).
 const bugLabel = kind => (kind ? `<span class="bug-tag ${kind}">! ${BUG_LABELS[kind]}</span>` : "");
+
+// The quiet version: the circle and a small word.
+const bugWord = kind => (kind ? `<span class="bug-mark ${kind}">!</span> <small class="bug-word">${BUG_LABELS[kind]}</small>` : "");
+
+// The circle (and word) that opens what's wrong, who found it and the link, on hover or tap.
+const bugTip = (kind, body, withWord = true) =>
+  kind ? tip(withWord ? bugWord(kind) : `<span class="bug-mark ${kind}">!</span>`, `<b>${BUG_LABELS[kind]}.</b> ${body}`, "bug-tip") : "";
 
 const keetPageLink = (section, text = "See what's wrong on Keet's page") =>
   `<a href="${KEET_BUG_PAGE}#${section}" target="_blank" rel="noopener">${text}</a>`;
@@ -85,25 +93,24 @@ const keetPageLink = (section, text = "See what's wrong on Keet's page") =>
 function blessingBug(blessing) {
   const kind = knownBlessingBug(blessing?.id);
   if (!kind) return "";
-  return `<p class="blessing-bug">${bugLabel(kind)} <small>Found by Keet. ${keetPageLink(KEET_WEAPONS_SECTION)}.</small></p>`;
+  return `<p class="blessing-bug">${bugTip(kind, `Found by Keet. ${keetPageLink(KEET_WEAPONS_SECTION)}.`)}</p>`;
 }
 
 // Each listed bug of a weapon: what the game code backs up, who found it, and Keet's card when there is one.
+const weaponBugText = entry =>
+  `${escapeHtml(entry.what)} Found by ${escapeHtml(entry.credit)}.${entry.card ? ` ${keetPageLink(entry.card, "Details on Keet's page")}.` : ""}`;
+
 function weaponBugNotes(weapon) {
   return knownWeaponBugs(weapon)
-    .map(entry => {
-      const link = entry.card ? ` ${keetPageLink(entry.card, "Details on Keet's page")}.` : "";
-      return `<p class="blessing-bug">${bugLabel(entry.kind)} <small>${escapeHtml(entry.what)} Found by ${escapeHtml(entry.credit)}.${link}</small></p>`;
-    })
+    .map(entry => `<p class="blessing-bug">${bugTip(entry.kind, weaponBugText(entry))}</p>`)
     .join("");
 }
 
-// The little circle beside a weapon's name. The title says what's wrong when you rest on it.
+// The little circle beside a weapon's name. Hover or tap it for what's wrong.
 function weaponBugMark(weapon) {
   const kind = knownWeaponBug(weapon);
   if (!kind) return "";
-  const what = knownWeaponBugs(weapon).map(entry => entry.what).join(" ");
-  return ` <span class="bug-mark ${kind}" title="${escapeHtml(BUG_LABELS[kind] + ": " + what)}">!</span>`;
+  return " " + bugTip(kind, knownWeaponBugs(weapon).map(weaponBugText).join("<br>"), false);
 }
 
 function hiddenDetails(item) {
@@ -144,7 +151,7 @@ function enemyBugNotes(ids, page) {
   return entries
     .map(
       entry =>
-        `<p class="blessing-bug">${bugLabel(entry.kind)} <small>${escapeHtml(entry.what)} Found by Keet. ${keetPageLink(entry.card, "Details on Keet's page")}.</small></p>`,
+        `<p class="blessing-bug">${bugTip(entry.kind, `${escapeHtml(entry.what)} Found by Keet. ${keetPageLink(entry.card, "Details on Keet's page")}.`)}</p>`,
     )
     .join("");
 }
@@ -152,7 +159,7 @@ function enemyBugNotes(ids, page) {
 // A bug of a whole kind of mission, beside what it concerns.
 function missionBugNote(key) {
   const entry = MISSION_BUGS[key];
-  return `<p class="blessing-bug">${bugLabel(entry.kind)} <small>${escapeHtml(entry.what)} Found by Keet. ${keetPageLink(entry.card, "Details on Keet's page")}.</small></p>`;
+  return `<p class="blessing-bug">${bugTip(entry.kind, `${escapeHtml(entry.what)} Found by Keet. ${keetPageLink(entry.card, "Details on Keet's page")}.`)}</p>`;
 }
 
 // A mission effect the game never hands out: shown greyed out so nobody counts on it, and changing nothing.
@@ -162,5 +169,5 @@ const deadSwitch = (text, key, withNote = true) =>
 
 const missionBugMark = key => {
   const entry = MISSION_BUGS[key];
-  return ` <span class="bug-mark ${entry.kind}" title="${escapeHtml(BUG_LABELS[entry.kind] + ": " + entry.what)}">!</span>`;
+  return " " + bugTip(entry.kind, `${escapeHtml(entry.what)} Found by Keet. ${keetPageLink(entry.card, "Details on Keet's page")}.`, false);
 };

@@ -15,7 +15,7 @@ const optionList = (pairs, selected) => pairs.map(([value, text]) => option(valu
 const WIDE_TABLE = 4;
 
 function table(headings, rows, lines = false) {
-  const labels = headings.map(heading => escapeHtml(heading.replace(/<[^>]*>/g, "")));
+  const labels = headings.map(heading => escapeHtml(heading.replace(TIP_TEXT, "").replace(/<[^>]*>/g, "")));
   const cells = row => row.map((cell, index) => `<td data-label="${labels[index] ?? ""}">${cell}</td>`).join("");
   return `
   <div class="table-scroll ${lines ? "stacks lines" : headings.length >= WIDE_TABLE ? "stacks" : ""}"><table>
@@ -23,6 +23,20 @@ function table(headings, rows, lines = false) {
     <tbody>${rows.map(row => `<tr>${cells(row)}</tr>`).join("")}</tbody>
   </table></div>`;
 }
+
+// A long table as two halves side by side on PC (style.css stacks them on a phone). Short ones stay whole.
+const SPLIT_FROM_ROWS = 12;
+function splitTable(headings, rows, lines = false) {
+  if (rows.length < SPLIT_FROM_ROWS) return table(headings, rows, lines);
+  const half = Math.ceil(rows.length / 2);
+  return `<div class="split-tables">${table(headings, rows.slice(0, half), lines)}${table(headings, rows.slice(half), lines)}</div>`;
+}
+
+// A word or mark with a short explanation: app.js shows the text in a pop-up on hover, tap or Tab. The text must not
+// hold another <span>, so TIP_TEXT can find where it ends.
+const tip = (trigger, text, className = "") =>
+  `<span class="tip ${className}" tabindex="0">${trigger}<span class="tip-text">${text}</span></span>`;
+const TIP_TEXT = /<span class="tip-text">[\s\S]*?<\/span>/g;
 
 const card = (title, body, className = "") => `<section class="card ${className}"><h2>${title}</h2>${body}</section>`;
 

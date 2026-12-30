@@ -96,6 +96,10 @@ function bonusAmount({ stat, isFlat }, total) {
   return sign + percent(value);
 }
 
+// Rending on the enemy is what the game calls Brittleness.
+const rendingTerm = entry =>
+  /rending/.test(entry.stat) && term(entry.onEnemy ? "Brittleness" : "Rending", escapeHtml(bonusName(entry.stat)));
+
 function breakdownCard() {
   const where = { melee: "Melee weapon", ranged: "Ranged weapon" };
   const order = entry => (entry.onEnemy ? 3 : entry.slot === "ranged" ? 2 : entry.slot === "melee" ? 1 : 0);
@@ -104,7 +108,7 @@ function breakdownCard() {
     .map(entry => {
       const only = [where[entry.slot], entry.onEnemy && "on the enemy"].filter(Boolean).join(", ");
       return [
-        `<b>${escapeHtml(bonusName(entry.stat))}</b>${only ? `<br><small>${only}</small>` : ""}`,
+        `<b>${rendingTerm(entry) || escapeHtml(bonusName(entry.stat))}</b>${only ? `<br><small>${only}</small>` : ""}`,
         bonusAmount(entry, entry.always),
         bonusAmount(entry, entry.switched),
         bonusAmount(entry, entry.most),

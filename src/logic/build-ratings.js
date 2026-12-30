@@ -1,5 +1,5 @@
 // The scores on the Build tab: like the cheat sheet's, but with the perks, blessings, dump stat, curios and talents
-// you picked instead of the best ones. They're measured against the same best weapon, so they can go past 10.
+// you picked. They use the cheat sheet's fixed bands (ratings.js SCORE_BANDS), so they can go past 10.
 //
 // Bonuses that come and go count for their average, like on the cheat sheet (see uptime.js). What your ability does
 // right after you use it isn't counted, and neither are stimms, or bleed and burn from talents.
@@ -108,29 +108,24 @@ function pickedUpgrades(hand) {
   );
 }
 
-let lastBuildRating = {}; // hand -> { key, score }
+let lastBuildRating = {}; // hand -> { key, score, raw }
 
-// Needs the usual ratings first, for the best weapon to measure against.
-function buildScores(hand, ratings) {
+// Uses the same fixed bands as the cheat sheet, so your perks and blessings can only raise a score.
+function buildScores(hand) {
   const weapon = equipped(hand);
   // The other hand and the name don't change this hand's scores (tests/run.js checks), so a gun change keeps the melee scores.
-  const key = JSON.stringify([{ ...build, [hand === "m" ? "r" : "m"]: null, name: null }, view.ignoreMeta, view.perfectParries]);
+  const key = JSON.stringify([{ ...build, [hand === "m" ? "r" : "m"]: null, name: null }, view.perfectParries]);
   if (lastBuildRating[hand]?.key === key) return lastBuildRating[hand].score;
 
   const upgrades = pickedUpgrades(hand);
   const main = attacksOf(weapon).filter(attack => isMainAttack(weapon, attack));
-  const rated = Object.entries(ratings).filter(([id]) => !view.ignoreMeta || !isMeta(baseWeapons[id]));
   const raw = {};
   for (const rival of rivals()) {
     raw[rival.name] = Math.max(...everyAttack(weapon, main, rival).map(attack => damageWith(weapon, attack, rival, upgrades)));
   }
   raw["Flak elite"] = raw.Flak;
-  raw.Flak = flakBlend(raw, rated.map(([, rating]) => rating));
-  const score = {};
-  for (const name of RATING_NAMES.filter(name => name !== "Mobility")) {
-    const best = Math.max(...rated.map(([, rating]) => rating.raw[name]));
-    score[name] = Math.max(1, Math.round((10 * raw[name]) / best));
-  }
-  lastBuildRating[hand] = { key, score };
+  const { score: all } = scoresFrom(weapon.slot, raw, true);
+  const score = Object.fromEntries(RATING_NAMES.filter(name => name !== "Mobility").map(name => [name, all[name]]));
+  lastBuildRating[hand] = { key, score, raw };
   return score;
 }

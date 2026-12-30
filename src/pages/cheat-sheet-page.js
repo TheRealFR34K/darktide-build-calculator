@@ -1,16 +1,22 @@
 // "Cheat sheet": every weapon the class can use, with scores, blessings and perks.
 
-const HORDE_SCORING = `<b>Unarmoured and Infested</b> are damage per second into a Havoc 40 horde, whatever difficulty you picked, with half
-  your hits on heads. <b>Flak</b> is half one tough enemy, Vanguards and their Carapace shields included, and half hordes of Scab Bruisers, Dreg Bruisers and Armoured Groaners. A weapon's own poison and fire count against every enemy, hordes included, for whatever its hits leave alive.`;
+const HORDE_SCORING = `<b>Unarmoured and Infested</b> are how many enemies a second you kill in a pack of ${HORDE_SIZE} Havoc 40 Groaners or
+  Poxwalkers, whatever difficulty you picked, with half your hits on heads. That's damage a second divided by one enemy's
+  health, so it runs a little high: a hit that only finishes an enemy off still counts in full. <b>Flak</b> mixes
+  seconds to kill a Scab Rager, a Scab Vanguard (shield first, at your Carapace speed) and packs of Scab Bruisers, Dreg Bruisers and Armoured Groaners, about half and half. A weapon's own poison and fire count against every enemy, hordes included, for whatever its hits leave alive.`;
 const REAL_FIGHTS = `Everyone gets the same guesses: ${percent(USUAL.headshots)} headshots on tough enemies, a dodge every
   ${EVERY.dodge} seconds, a block every ${EVERY.block}, and time lost to moving. Each blessing's share comes from what sets it
   off, how long it lasts and how fast the weapon hits.`;
 const OTHER_COLUMNS =
   "Every weapon gets its best mode, so specials, parries, push attacks and bashes can only raise a score. " +
   "Mobility is dodges times how far they go. Carapace burst (special hit) is the best single revved, powered or special melee hit (for Dual Shivs, three thrown knives). Carapace burst (full clip) is a whole clip from a gun, before you reload. For a staff it's every cast from 0 to 100% Peril, on a Psyker with no talents. Both go into a Havoc 40 Crusher, which is Carapace all over, with no perks, blessings or crits, plus any poison, fire or Sanctification built into the weapon, left to run out. The Crusher never dies: damage keeps stacking past its health until the clip, hit or damage over time runs out.";
-const MELEE_SCORING = `${HORDE_SCORING} <b>The rest</b> are one tough enemy: you dodge its attack with your special ready, then
-  land what you can before the next one. ${REAL_FIGHTS} ${OTHER_COLUMNS} Stamina is what the weapon adds to your class's own.`;
-const RANGED_SCORING = `${HORDE_SCORING} <b>The rest</b> are damage per second into one enemy. Reloading counts, staffs have to
+const MELEE_SCORING = `${HORDE_SCORING} <b>The rest</b> are seconds to kill one Havoc 40 enemy on your own: a Dreg Rager for
+  Maniac, a Crusher for Carapace, a Plague Ogryn for Unyielding. You dodge its attack with your special ready, then
+  land what you can before the next one. Melee tries every combo of up to five steps, block cancels included; pushes only
+  repeat as long as your stamina keeps up, and the Mechanicus Power Sword counts the charges you hold at each hit, which a
+  horde combo can't spend faster than they come back. ${REAL_FIGHTS} ${OTHER_COLUMNS} Stamina is what the weapon adds to your class's own.`;
+const RANGED_SCORING = `${HORDE_SCORING} <b>The rest</b> are seconds to kill one Havoc 40 enemy on your own: a Dreg Rager for
+  Maniac, a Crusher for Carapace, a Plague Ogryn for Unyielding. Reloading counts, staffs have to
   quell at 100% Peril,
   and a Meltagun has to sweep its beam from one enemy to the next. A shot that goes through enemies hits as many as the game lets it: a Havoc 40 horde is packed shoulder to shoulder, so a straight line still finds bodies. A shot that explodes (bolts, plasma, phosphor, needle darts with the special on) also hits everyone inside its blast, using the blast sizes from the game.
   ${REAL_FIGHTS} ${OTHER_COLUMNS}`;
@@ -23,34 +29,45 @@ const SCORE_MEANINGS = [
   [[1, 2], "Wrong tool. Use your other weapon or your blitz."],
 ];
 
+// What a 10, a 5 and a 1 take in each column, straight from the fixed bands.
+function bandRows(slot) {
+  const at = (name, score) => {
+    const [top, bottom] = SCORE_BANDS[slot][name];
+    const value = bottom * Math.pow(top / bottom, (score - 1) / 9);
+    if (name === "Mobility") return value.toFixed(1);
+    return isTimed(name) ? (value < 10 ? `${value.toFixed(1)} s` : `${whole(value)} s`) : `${value.toFixed(1)} kills/s`;
+  };
+  const what = {
+    Unarmoured: "Groaners killed a second (pack of 8)",
+    Infested: "Poxwalkers killed a second (pack of 8)",
+    "Flak elite": "Flak: seconds to kill a Scab Rager",
+    Vanguard: "Flak: seconds to kill a Scab Vanguard",
+    "Scab horde": "Flak: Scab Bruisers killed a second",
+    "Dreg horde": "Flak: Dreg Bruisers killed a second",
+    "Groaner horde": "Flak: Armoured Groaners killed a second",
+    Maniac: "Maniac: seconds to kill a Dreg Rager",
+    Carapace: "Carapace: seconds to kill a Crusher",
+    Unyielding: "Unyielding: seconds to kill a Plague Ogryn",
+    Mobility: "Mobility: dodges x how far they go",
+  };
+  return Object.entries(what).map(([name, text]) => [text, at(name, 10), at(name, 5), at(name, 1)]);
+}
+
 // Shows what each score means, for anyone new.
-function scoreGuide() {
-  const bars = Array.from({ length: 10 }, (_, index) => {
-    const score = index + 1;
-    return `<div><small>${score * 10}%</small><i style="height: ${score * 6}px"></i>${scoreBadge(score)}</div>`;
-  });
+function scoreGuide(slot) {
   const meanings = SCORE_MEANINGS.map(
     ([scores, text]) => `<li>${scores.map(score => scoreBadge(score)).join(" ")} ${text}</li>`,
   );
   return `
-    <div class="card score-guide">
-      <h2>What the scores mean</h2>
-      <p><b>These scores aren't how well a weapon plays in a real match.</b> Each one is how hard the weapon's damage hits
-        that one enemy type, compared with the best weapon in that column. It's not the best weapon in the game: each
-        column has its own top weapon. Your combos, dodges, stamina and build
-        still decide how it plays: a weapon with great scores will still get you killed if you don't know its combos.</p>
-      <div class="score-bars">${bars.join("")}</div>
-      ${note(`Each bar is roughly how much damage the weapon does compared with the best one in that column. Mobility compares
-        dodging instead.`)}
-      <ul>${meanings.join("")}</ul>
-      <p><b>A 5 isn't bad.</b> It's half of the column's best, and a weapon with 5s everywhere is a jack of all trades. Click
-        a heading to see the best your class can use: if that's a 6, a 5 is a great pick.</p>
-      <p><b>Why some good weapons score low:</b> one standout weapon can push a whole column down. The Plasma Gun is 12th
-        of 66 guns on Carapace and still shows a 2, because the Meltagun leads that column by a mile. Click the heading
-        to see where a weapon really ranks, or turn on <b>Ignore meta</b> to score everyone against the best weapon that
-        isn't a Meltagun or Duelling Sword.</p>
-      ${note(`Checked in game: the damage behind these scores was tested hit by hit in the Psykhanium for the Chainsword,
-        Chainaxe, Eviscerator and Plasma Gun, and it matches the game.`)}
+    <div class="score-guide">
+      <div>
+        <ul>${meanings.join("")}</ul>
+        <p><b>What each score takes.</b> Fixed cut-offs, so a meta weapon can't drag anyone else down. A 5 is about the middle.</p>
+        ${note(`Cut-offs set once from the 2.2 weapons: about the top 5% (not counting Duelling Swords, Meltaguns and Latrine
+          Shovels) reach 10. Each step is the same amount faster. Your own build kills faster than these bare times.
+          Scores aren't how a weapon plays: you still need to know its combos.`)}
+      </div>
+      <div>${table(["", "10", "5", "1"], bandRows(slot))}</div>
     </div>`;
 }
 
@@ -72,7 +89,10 @@ function compareLists(a, b) {
 function sortHeading(name, sort) {
   const direction = name === sort ? (view.worstFirst ? "up" : "down") : "";
   const title = direction === "down" ? "Click for worst first" : "Click for best first";
-  return `<button class="sort ${direction}" data-sort="${escapeHtml(name)}" title="${title}">${escapeHtml(name)}</button>`;
+  const button = `<button class="sort ${direction}" data-sort="${escapeHtml(name)}" title="${title}">${escapeHtml(name)}</button>`;
+  // Hover or tap a heading to see what it means; the tap still sorts.
+  const text = termText(name);
+  return text ? `<span class="tip">${button}<span class="tip-text">${escapeHtml(text)}</span></span>` : button;
 }
 
 function starButton(weapon, isOn) {
@@ -112,7 +132,7 @@ function cheatSheetPage() {
 
   const rows = weapons.map(weapon => [
     `${starButton(weapon, isFavourite(weapon))}${cheatSheetRowName(weapon)}`,
-    ...RATING_NAMES.map(name => scoreBadge(rating(weapon).score[name], peakText(rating(weapon).peaks[name]))),
+    ...RATING_NAMES.map(name => scoreCell(rating(weapon), name)),
     weapon.dodge ? whole(Math.floor(weapon.dodge[0] + 1e-6)) : "–",
     rating(weapon).burst ? whole(rating(weapon).burst) : "–",
     isRanged
@@ -135,23 +155,38 @@ function cheatSheetPage() {
       )}
       <input type="search" placeholder="Find a weapon or blessing" value="${escapeHtml(search)}" data-setting="search">
       ${viewSwitch("ignoreMeta", "Ignore meta")}
-      <span class="note">Leaves out all Duelling Swords and the Meltagun, so the other scores are less skewed.</span>
+      <span class="note">Hides Duelling Swords and the Meltagun.</span>
       ${isRanged ? "" : `${viewSwitch("perfectParries", "Count perfect parries")}
-      <span class="note">Scores the Duelling Swords and Devil's Claws as if you parry every attack, instead of about 1 in 3.</span>`}
+      <span class="note">As if you parry every attack.</span>`}
     </div>
-    <p class="havoc-note"><b>These scores are for Havoc 40, the hardest the game gets.</b> They show at a glance what holds
-      up there and what doesn't. On lower difficulties, especially against hordes, a weapon with a 2 might do just fine.</p>
-    ${note(`${weapons.length} ${slot} weapons ${escapeHtml(currentClass().name)} can equip, scored 1 to 10 against every ${slot}
-      weapon in the game, other classes' included${view.ignoreMeta ? `, except the ${META_FAMILIES[slot]}` : ""}. A 10 means nothing beats it by more than about 5%. Each score is the
-      bare weapon: no perks or blessings, a real maxed roll (four bars at 80%, and the 60% on whichever bar costs that weapon least), using its best attack or
-      special mode for that armour. So any perk or blessing you add can only raise it. <b>Hover or tap a score to see the
-      attack, and click a heading to sort by it. Star a weapon to keep it at the top.</b>`)}
-    ${note(isRanged ? RANGED_SCORING : MELEE_SCORING)}
-    ${scoreGuide()}
+    <p class="havoc-note"><b>${term("Havoc 40")}, bare weapon.</b> Under each score: <b>kills/s</b> in a horde, or <b>seconds</b> to kill one enemy.
+      Tap a score for the attack, a heading to sort, ☆ to pin.</p>
+    ${jargonLegend("showSheetLegend")}
+    <details class="card score-help" ${view.showScoreHelp ? "open" : ""} data-remember="showScoreHelp"><summary><b>How the scores work</b></summary>
+      ${scoreGuide(slot)}
+      <details class="fine-print" ${view.showFinePrint ? "open" : ""} data-remember="showFinePrint"><summary>Fine print</summary>
+      ${note(`Each score is the bare weapon: no perks or blessings, a real maxed roll (four bars at 80%, and the 60% on
+        whichever bar costs that weapon least), using its best attack or special mode for that armour. So any perk or
+        blessing you add can only raise it. On lower difficulties, especially against hordes, a weapon with a 2 might do just fine.`)}
+      ${note(isRanged ? RANGED_SCORING : MELEE_SCORING)}
+      </details>
+    </details>
     <div class="sortable">${table(["Weapon", ...columns.map(name => sortHeading(name, sort)), ""], rows)}</div>
     ${blessingLists(weapons)}
     ${perkList(`<b>${isRanged ? "Ranged" : "Melee"} perks</b>`, slot)}
     ${perkList("<b>Curio perks</b> (same for every class)", "gadget")}`;
+}
+
+// A score with the real kill speed under it. Flak shows the Scab Rager time; the hover has every part.
+function scoreCell(rating, name) {
+  const speeds = killSpeeds(rating.raw);
+  const shown = name === "Flak" ? "Flak elite" : name;
+  const small = name === "Mobility" ? "" : `<small class="kill">${killText(shown, speeds[shown])}</small>`;
+  const parts =
+    name === "Flak"
+      ? "\n" + Object.keys(FLAK_PARTS).map(part => `${part}: ${killText(part, speeds[part])}`).join(", ")
+      : "";
+  return scoreBadge(rating.score[name], peakText(rating.peaks[name]) + parts) + small;
 }
 
 // The build behind a score, shown when you hover over it.

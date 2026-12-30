@@ -434,6 +434,13 @@ function weapon0(name, roll, dump)
   if t.weapon_special_class == "WeaponSpecialExplodeOnImpactCooldown" then
     W.specialCooldown = special.cooldown + special.active_duration
   end
+  -- Charges the special spends, and how they come back (weapon_special_cooldown_charges.lua): one every cooldown,
+  -- starting cooldown + active_duration after the last one was spent.
+  if t.weapon_special_class == "WeaponSpecialCooldownCharges" then
+    -- gap: each special swing's start condition also wants this long since the last one started. It sits inside a Lua
+    -- function, so it's copied by hand from powersword_p3_m1.lua (last_sweep_action_t + 0.55), the only weapon like this.
+    W.charges = { most = special.max_num_charges, use = special.num_charges_to_consume_on_activation, every = special.cooldown, wait = special.active_duration, gap = 0.55 }
+  end
   -- Force Greatsword wind slash: kills add charges; the special spends them all on one slash down a long, thin cone
   -- that hits everything in it. More charges, stronger slash (force_sword_2h_p1_buff_templates.lua).
   local slash = special.slash_settings
@@ -480,6 +487,8 @@ function weapon0(name, roll, dump)
       add_heat(x, a, ct, charge_level)
     end
     x.ds = isn(a.damage_window_start)
+    x.de = isn(a.damage_window_end)
+    x.mh = isn(a.minimum_hold_time) -- how long a block (or other held action) lasts at least once started
     local function add(lbl, p, extra, ranged, pl)
       if type(p) ~= "table" or not p.targets then
         return
@@ -664,6 +673,10 @@ function weapon0(name, roll, dump)
     elseif a.toggle_special_off_during_sweep then
       x.turns = "off"
     end
+    -- Swings that use up a special charge as they start (the Mechanicus Power Sword's special swings).
+    if a.activate_special_during_sweep and t.weapon_special_class == "WeaponSpecialCooldownCharges" then
+      x.spends = true
+    end
     W.acts[an] = x
   end
   local function first(tbl)
@@ -701,6 +714,7 @@ function weapon0(name, roll, dump)
   if st then
     W.stam = isn(st.stamina_modifier)
     W.sprint = isn(st.sprint_cost_per_second)
+    W.push = isn(st.push_cost)
   end
   for _, a in pairs(t.actions) do
     if type(a.kind) == "string" and a.kind:find("vent_warp_charge") then
@@ -857,6 +871,7 @@ function weapon0(name, roll, dump)
       elseif type(b) == "table" and type(rawget(b, "melee_power_level_modifier_per_charge")) == "number" then
         local per = { melee_power_level_modifier = b.melee_power_level_modifier_per_charge }
         own(n, per, special.max_charges or 1, "stack", "each special charge you hold")
+        O[#O].perCharge = true
       elseif n == "power_maul_shock_hit" then
         -- A hit that staggers at full damage puts shock_effect on the enemy: the electrocuted keyword, nothing else.
         local how = string.format("hits that stagger at full damage electrocute for %s s", BT.shock_effect.duration)

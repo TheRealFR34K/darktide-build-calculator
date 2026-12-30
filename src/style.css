@@ -203,6 +203,48 @@ nav button.mode-tab.live:not(.on) {
 .wide {
   grid-column: 1 / -1;
 }
+/* Two cards side by side on PC (Damage I deal), stacked on a phone. */
+.pair {
+  margin-bottom: 14px;
+}
+.pair > .wide {
+  grid-column: auto;
+}
+.grid > .pair {
+  margin-bottom: 0;
+}
+/* A long table cut into two halves side by side on PC, one after the other on a phone. */
+.split-tables {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 0 24px;
+  align-items: start;
+}
+@media (max-width: 800px) {
+  .split-tables {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+/* Build tab cards, packed into columns by packCards() in app.js. */
+.pack {
+  display: flex;
+  gap: 14px;
+  align-items: flex-start;
+  margin: 14px 0;
+}
+.pack-column {
+  flex: 1;
+  min-width: 0;
+}
+.pack .card {
+  margin: 0 0 14px;
+}
+.pack td:not(:first-child) {
+  white-space: nowrap;
+}
+.pack td small {
+  white-space: normal;
+}
 .columns {
   margin: 14px 0;
   columns: 3 330px;
@@ -352,21 +394,42 @@ th {
   }
 }
 
+/* Meanings on the left, the cut-off table on the right; stacked on narrow screens. */
 .score-guide {
-  max-width: 620px;
-}
-.score-bars {
   display: grid;
-  grid-template-columns: repeat(10, 1fr);
-  gap: 4px;
-  align-items: end;
-  text-align: center;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 24px;
+  align-items: start;
 }
-.score-bars i {
+@media (max-width: 800px) {
+  .score-guide {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+/* The detailed notes under the score guide: folded away, and in two columns on wide screens. */
+.fine-print {
+  margin-top: 12px;
+}
+.fine-print summary {
+  cursor: pointer;
+  color: var(--muted);
+}
+@media (min-width: 801px) {
+  .fine-print[open] {
+    column-count: 2;
+    column-gap: 24px;
+  }
+  .fine-print summary {
+    column-span: all;
+  }
+}
+/* The real kill speed under a cheat sheet score. */
+.kill {
   display: block;
-  margin: 2px 0 4px;
-  background: var(--line);
-  border-radius: 3px 3px 0 0;
+  margin-top: 1px;
+  font-size: 11px;
+  color: var(--muted);
+  white-space: nowrap;
 }
 .score-guide ul {
   margin: 10px 0;
@@ -569,25 +632,33 @@ tr:has(.star.on) {
 
 /* ---- Talent tree ---- */
 
-/* Fixed height, so the tree doesn't jump around while you read. */
+/* The talent text: a pop-up that follows the pointer while it's on a talent. */
 #talent-details {
-  height: 190px;
-  margin-bottom: 8px;
-  padding: 9px 12px;
-  overflow: auto;
+  display: none;
+  position: fixed;
+  z-index: 50;
+  width: max-content;
+  max-width: min(380px, calc(100vw - 8px));
+  padding: 10px 13px;
   font-size: 14px;
-  background: var(--panel);
-  border: 1px solid var(--line);
-  border-radius: 8px;
+  pointer-events: none;
+  background: linear-gradient(180deg, #232b19 0%, #181d13 100%);
+  border: 1px solid #3e4a2e;
+  border-top: 2px solid #8aa04a;
+  border-radius: 2px;
+  box-shadow: 0 6px 24px #000c;
 }
+#talent-details.show {
+  display: block;
+}
+
 #talent-details em {
   color: var(--red);
 }
 
 .talent-tree {
-  height: calc(100vh - 290px);
-  min-height: 380px;
-  overflow: auto;
+  overflow-x: auto;
+  overflow-y: hidden;
   background: var(--dark);
   border: 1px solid var(--line);
   border-radius: 8px;
@@ -639,6 +710,77 @@ tr:has(.star.on) {
   border-color: #7a6031;
 }
 
+/* Talent icons from the game. Our own frames: round passives, square blitz/aura/ability, big double-ring keystones. */
+.node.icon {
+  width: auto;
+  min-height: 0;
+  padding: 0;
+  font-size: 10px;
+  line-height: 1;
+  color: var(--muted);
+  background: #000;
+  border: 2px solid #4a5638;
+  border-radius: 50%;
+  text-decoration: none;
+}
+.node.icon img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  opacity: 0.8;
+  pointer-events: none;
+}
+.node.icon:hover img,
+.node.icon:focus-visible img {
+  opacity: 1;
+}
+.node.icon:is(.ty-ability, .ty-ability_choice, .ty-tactical, .ty-aura) {
+  border-radius: 4px;
+  border-color: #7a6031;
+}
+.node.icon.ty-keystone {
+  border-color: #7a6031;
+  box-shadow: 0 0 0 2px #000, 0 0 0 4px #7a6031;
+}
+.node.icon.ty-start {
+  color: var(--text);
+  background: #2c3520;
+  border-color: var(--accent);
+}
+.node.icon.on {
+  background: #000;
+  border-color: var(--accent);
+  box-shadow: 0 0 10px #b9d36b99;
+}
+.node.icon.on img {
+  opacity: 1;
+}
+.node.icon.ty-keystone.on {
+  box-shadow: 0 0 0 2px #000, 0 0 0 4px var(--accent), 0 0 14px #b9d36b99;
+}
+/* Out of reach: darker, like the game (it lowers the icon's brightness, it doesn't take the colour out). */
+.node.icon.locked img {
+  opacity: 0.9;
+  filter: brightness(0.4);
+}
+.node.icon.blocked,
+.node.icon.blocked:is(.ty-keystone, .ty-ability, .ty-aura, .ty-tactical) {
+  background: #000;
+  border: 2px dashed #b0503f;
+  box-shadow: none;
+}
+.node.icon.blocked img {
+  opacity: 0.25;
+}
+.talent-tree.with-icons line.on {
+  stroke-width: 4;
+}
+.icon-credit {
+  margin: 4px 0 0;
+  text-align: right;
+}
+
 /* Can't go with a talent you already have. */
 .node.blocked,
 .node.blocked:is(.ty-keystone, .ty-ability, .ty-aura, .ty-tactical) {
@@ -650,7 +792,7 @@ tr:has(.star.on) {
 }
 
 /* Talents that don't do what they say. Bugs are red, wrong text is amber. */
-.node.flagged::after,
+.node-bug,
 .bug-mark {
   display: inline-block;
   width: 16px;
@@ -662,13 +804,30 @@ tr:has(.star.on) {
   background: var(--amber);
   border-radius: 50%;
 }
-.node.flagged::after {
-  content: "!";
+/* The "!" on a talent is its own link to Keet's write-up: it glows when you point at it. */
+.node-bug {
   position: absolute;
-  top: -8px;
-  right: -8px;
+  z-index: 2;
+  height: 16px;
+  text-decoration: none;
+  cursor: pointer;
+  transition: box-shadow 0.12s, transform 0.12s;
 }
-.node.flagged.bug::after,
+.node-bug:hover,
+.node-bug:focus-visible {
+  transform: scale(1.25);
+  box-shadow: 0 0 0 2px #fff, 0 0 10px 3px currentColor;
+  outline: none;
+}
+.node-bug.text:hover,
+.node-bug.text:focus-visible {
+  box-shadow: 0 0 0 2px #fff, 0 0 10px 3px var(--amber);
+}
+.node-bug.bug:hover,
+.node-bug.bug:focus-visible {
+  box-shadow: 0 0 0 2px #fff, 0 0 10px 3px #e0503a;
+}
+.node-bug.bug,
 .bug-mark.bug,
 .bug-tag.bug {
   color: #fff;
@@ -799,16 +958,16 @@ option.flagged.bug {
 .loadout {
   margin-bottom: 8px;
 }
+/* As many boxes side by side as fit, each as tall as its own text. No scrolling inside a box. */
 .loadout-slots {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
   gap: 10px;
+  align-items: start;
   margin: 8px 0;
 }
 .loadout-slots section {
-  height: 170px;
   padding: 8px 12px;
-  overflow: auto;
   font-size: 13px;
   background: var(--panel);
   border: 1px solid var(--line);
@@ -827,9 +986,159 @@ option.flagged.bug {
   color: var(--amber);
 }
 
+/* ---- Pop-ups: words with a dotted line, and the "!" bug circles ---- */
+.tip {
+  cursor: pointer;
+}
+.tip-text {
+  display: none;
+}
+.term {
+  text-decoration: underline dotted var(--muted);
+  text-underline-offset: 3px;
+  cursor: help;
+}
+.bug-word {
+  color: var(--muted);
+  font-weight: 400;
+}
+.tip-pop {
+  position: fixed;
+  z-index: 50;
+  max-width: min(320px, calc(100vw - 16px));
+  padding: 8px 10px;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.4;
+  text-align: left;
+  white-space: normal;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  box-shadow: 0 4px 14px #000a;
+}
+.tip-pop[hidden] {
+  display: none;
+}
+
+/* "What the words mean": two columns on PC, one on a phone. */
+.legend {
+  margin: 8px 0 14px;
+}
+.legend summary {
+  cursor: pointer;
+  color: var(--muted);
+}
+.legend dl {
+  columns: 2;
+  column-gap: 28px;
+  margin: 8px 0 0;
+  font-size: 14px;
+}
+.legend dl div {
+  break-inside: avoid;
+  margin-bottom: 6px;
+}
+.legend dt {
+  display: inline;
+  font-weight: 700;
+}
+.legend dt::after {
+  content: ": ";
+}
+.legend dd {
+  display: inline;
+  margin: 0;
+  color: var(--muted);
+}
 @media (max-width: 640px) {
-  .loadout-slots section {
-    height: auto;
-    max-height: 170px;
+  .legend dl {
+    columns: 1;
   }
+}
+
+/* Your build at a glance */
+.glance {
+  width: 100%;
+  margin-bottom: 8px;
+}
+.glance td {
+  padding: 4px 6px 4px 0;
+  vertical-align: middle;
+}
+.glance td:last-child {
+  color: var(--muted);
+}
+.glance .kill {
+  display: inline;
+  margin-left: 4px;
+}
+.glance td:nth-child(2) {
+  white-space: nowrap;
+}
+.glance td .kill {
+  white-space: nowrap;
+}
+.tip > .sort {
+  text-decoration: underline dotted var(--muted);
+  text-underline-offset: 3px;
+}
+
+/* ---- Darktide-style frame: header bar, card trim, amber corner brackets ---- */
+
+#top {
+  background: linear-gradient(180deg, #232b19 0%, #161b11 100%);
+  border-bottom: 2px solid #6f7f3a;
+  box-shadow: 0 2px 12px #000a;
+}
+h1 {
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  text-shadow: 0 0 12px #b9d36b55;
+}
+.card {
+  position: relative;
+  background:
+    linear-gradient(180deg, #1f2619 0%, #171c13 100%),
+    repeating-linear-gradient(0deg, #ffffff05 0 1px, transparent 1px 3px);
+  border: 1px solid #3e4a2e;
+  border-top: 2px solid #8aa04a;
+  border-radius: 2px;
+  box-shadow: inset 0 0 30px #0007;
+}
+.card::before,
+.card::after {
+  content: "";
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--amber);
+  pointer-events: none;
+}
+.card::before {
+  top: -2px;
+  left: -1px;
+  border-right: 0;
+  border-bottom: 0;
+}
+.card::after {
+  bottom: -1px;
+  right: -1px;
+  border-left: 0;
+  border-top: 0;
+}
+.card > h2 {
+  margin: -2px 0 12px;
+  padding: 0 0 8px;
+  font-size: 14px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #cfe57d;
+  border-bottom: 1px solid #e0a84a55;
+  text-shadow: 0 0 8px #b9d36b44;
+}
+.card .card::before,
+.card .card::after {
+  display: none;
 }

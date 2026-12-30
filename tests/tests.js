@@ -315,11 +315,6 @@ function testBuildCodes(check, problems) {
       check(`/build ${code}`.length <= CHAT_LIMIT, `Build code too long for chat: ${classId} ${weapon.id}`);
     }
   }
-
-  for (const name of Object.keys(READY_MADE)) {
-    const missing = loadReadyMade(name);
-    if (missing.length) problems.push(`${name} build: can't find ${missing.join(", ")}`);
-  }
 }
 
 // Numbers worked out by hand from the game's settings.
@@ -580,7 +575,9 @@ function testPeaks(check) {
     const ratings = Object.values(weaponRatings(slot));
     for (const name of RATING_NAMES) {
       const scores = ratings.map(rating => rating.score[name]);
-      check(Math.max(...scores) === 10 && Math.min(...scores) >= 1, `Scores: ${slot} ${name} isn't 1 to 10`);
+      // Fixed bands: nothing has to reach 10 (Flak is a mix, so only a weapon best at every part would), but the top
+      // of every column should still be up near it, and nothing goes outside 1 to 10.
+      check(Math.max(...scores) <= 10 && Math.max(...scores) >= 8 && Math.min(...scores) >= 1, `Scores: ${slot} ${name} isn't 1 to 10`);
     }
   }
   // Every heading sorts, best first, and flips on a second click.
@@ -742,6 +739,41 @@ function testAuras(check) {
   check(Math.abs(ammo - 1.15) < 1e-9, `Ammunition Deposit: ${ammo} ammo reserve, not 1.15`);
 }
 
+// Blocks, pushes in a loop, and the Mechanicus Power Sword's charges.
+function testCombosWithBlocksAndPushes(check) {
+  useBuild("veteran", { diff: DIFFICULTIES.at(-1).id });
+  // Stamina: a Veteran gets 1 back a second from 0.5 s after a push, and a push costs 2. Every 2.5 s keeps up, every 2 s doesn't.
+  const sword = baseWeapons.powersword_p1_m2;
+  const loopOf = seconds => [{ before: seconds, isPush: true }];
+  check(sword.push === 2, `Achlys Mk VI push costs ${sword.push}`);
+  check(pushesKeepUp(sword, loopOf(2.5)), "A push every 2.5 s should keep up");
+  check(!pushesKeepUp(sword, loopOf(2)), "A push every 2 s shouldn't keep up");
+  // Keet's site finds Heavy 1, special on, block for this sword against hordes. So should we.
+  const horde = rivals().find(rival => rival.name === "Infested");
+  const best = bestMixes(sword, horde).find(mix => mix.label === "Heavy, special, block");
+  check(best, "Achlys Mk VI: no Heavy, special, block combo");
+  // A block lets the whole damage window play out, then is held as long as the game wants before letting go.
+  useBuild("cryptic", { diff: DIFFICULTIES.at(-1).id });
+  const mech = baseWeapons.powersword_p3_m1;
+  const light = comboStep(mech, comboStart(mech), "light");
+  const block = comboStep(mech, light.state, "block");
+  const window = mech.acts.action_light_1.de / mech.acts.action_light_1.ts;
+  check(Math.abs(block.step.before - (window + inGameSteps(0.25))) < 1e-6, `Mechanicus block after Light 1 takes ${block.step.before}`);
+  check(block.state.windup === startingWindup(mech.acts), "A block should start the combo from the top");
+  // Charges: plain swings hold all six, special swings spend one each and can't keep it up forever.
+  const plain = attacksOf(mech).find(attack => attack.label === "Light combo");
+  const special = attacksOf(mech).find(attack => attack.label === "Light combo, special on");
+  check(plain.swings.every(swing => swing.charges === 6) && !plain.runsOut, "Mechanicus light combo should hold 6 charges");
+  check(special.runsOut && special.swings[0].charges === 5, "Mechanicus special swings should spend charges and run out");
+  const stats = { onEnemy: {} };
+  const bonus = withChargesHeld(mech, stats, 6).melee_power_level_modifier;
+  check(Math.abs(bonus - 1.3) < 1e-9, `Six charges should add 30% strength, not ${bonus}`);
+  useBuild("cryptic", { m: { ...emptyWeapon(), id: "powersword_p3_m1" } });
+  const switches = buffSources().filter(source => source.b.some(buff => buff.perCharge));
+  check(!switches.length, "Charges shouldn't also be a Build page switch");
+  check(buffSources().some(source => source.src.startsWith("om:")), "The Mechanicus sword's other built-in switch went missing");
+}
+
 // The Mk X Relic Blade opens with two overhead chops, then sweeps. Openings have to start with the chops.
 function testLeadIns(check) {
   const relic = baseWeapons.powersword_2h_p1_m1;
@@ -758,7 +790,7 @@ function testLeadIns(check) {
     const next = sword.acts[sword.acts[parry.opener.action].c.start_attack[0]].c.light_attack[0];
     check([...parry.leadIn, ...parry.swings][0].action === next, `After a parry comes ${next}`);
   }
-  // Every swing has to land before the next one starts, and hordes can't be pushed forever.
+  // Every swing has to land before the next one starts, and pushes only repeat as far as stamina keeps up.
   for (const weapon of GAME.weapons.filter(option => option.slot === "melee")) {
     for (const mix of mixesOf(weapon).flatMap(({ mixes }) => mixes)) {
       const tooFast = [...mix.leadIn, ...mix.swings].find(
@@ -767,21 +799,20 @@ function testLeadIns(check) {
       check(!tooFast, `${weaponName(weapon)}: ${mix.label} cancels ${tooFast?.action} before it hits`);
     }
     const horde = rivals().find(rival => rival.crowd > 1);
-    const pushes = bestMixes(weapon, horde).some(mix => /push/i.test(mix.label));
-    check(!pushes, `${weaponName(weapon)} pushes its way through a horde`);
+    const opensWithPush = bestMixes(weapon, horde).some(mix => /^(Special on: )?push attack, then/i.test(mix.label));
+    check(!opensWithPush, `${weaponName(weapon)} opens on a horde with a push, which only counts once`);
   }
+  testCombosWithBlocksAndPushes(check);
 
-  // Ignoring the meta hides Duelling Swords and the Meltagun, and lets something else set the 10s. Nobody's score drops.
+  // Ignoring the meta only hides Duelling Swords and the Meltagun: it changes nobody's score.
   for (const slot of ["melee", "ranged"]) {
-    const normalRatings = weaponRatings(slot);
-    const fairRatings = scoredWithoutMeta(normalRatings);
-    const others = Object.keys(fairRatings).filter(id => !isMeta(baseWeapons[id]));
-    for (const name of RATING_NAMES) {
-      check(others.some(id => fairRatings[id].score[name] === 10), `Ignoring the meta: no ${slot} 10 for ${name}`);
-      const dropped = others.filter(id => fairRatings[id].score[name] < normalRatings[id].score[name]);
-      check(!dropped.length, `Ignoring the meta: ${dropped} dropped at ${name}`);
-    }
     useBuild("veteran", { diff: DIFFICULTIES.at(-1).id });
+    const scoresShown = () => [...cheatSheetPage().matchAll(/data-weapon="(.*?)"/g)].length && JSON.stringify(Object.values(weaponRatings(slot)).map(rating => rating.score));
+    Object.assign(view, { slot, search: "", ignoreMeta: false });
+    const withMeta = scoresShown();
+    view.ignoreMeta = true;
+    check(scoresShown() === withMeta, `Ignoring the meta changed ${slot} scores`);
+    view.ignoreMeta = false;
     const metaShown = () =>
       [...cheatSheetPage().matchAll(/data-weapon="(.*?)"/g)].filter(match => isMeta(baseWeapons[match[1]])).length;
     weaponRatings(slot);
@@ -1598,25 +1629,37 @@ function testBuildScores(check) {
   applyDumpStats();
   const ratings = weaponRatings("melee");
   const cheatSheet = JSON.stringify(ratings[build.m.id].score);
-  const bare = buildScores("m", ratings);
+  const bare = buildScores("m");
   build.m.p[0] = perksFor("melee").find(perk => /Damage \(Flak/.test(perk.ds)).id;
-  const withPerk = buildScores("m", ratings);
+  const withPerk = buildScores("m");
   check(withPerk.Flak >= bare.Flak && withPerk.Carapace === bare.Carapace, "Build scores: a Flak perk should only help against Flak");
   build.tal = currentClass().nodes.filter(node => node.t === "dauntless_passive_melee_hits_dmg").map(node => node.id);
   check(pickedUpgrades("m").some(upgrade => upgrade.talent === "dauntless_passive_melee_hits_dmg"), "Build scores: talents are left out");
   check(JSON.stringify(weaponRatings("melee")[build.m.id].score) === cheatSheet, "Build scores: changed the cheat sheet");
-  const best = { "Flak elite": 5, Carapace: 4, "Scab horde": 3, "Dreg horde": 2, "Groaner horde": 1 };
-  check(Math.abs(flakBlend(best, [{ raw: best }]) - 1) < 1e-9, "Scores: the best weapon at every part of Flak should get 100%");
-  check(flakBlend({ ...best, Carapace: 0 }, [{ raw: best }]) < 1, "Scores: Vanguard shields should count towards Flak");
-  const guns = weaponRatings("ranged");
-  const boosted = Object.fromEntries(
-    Object.entries(guns).map(([id, { raw, ...rest }]) => {
-      const parts = Object.entries(raw).map(([name, value]) => [name, isMeta(baseWeapons[id]) ? value * 100 : value]);
-      return [id, { ...rest, raw: Object.fromEntries(parts) }];
-    }),
+  // Fixed bands: a weapon right on the 10 cut-off scores 10 and one on the 1 cut-off scores 1, everywhere.
+  for (const slot of ["melee", "ranged"]) {
+    for (const [name, [top, bottom]] of Object.entries(SCORE_BANDS[slot])) {
+      const speed = value => (isTimed(name) ? 1 / value : value);
+      check(isCloseTo(bandScore(slot, name, speed(top)), 10) && isCloseTo(bandScore(slot, name, speed(bottom)), 1), `Scores: ${slot} ${name} band is off`);
+    }
+  }
+  // Flak: every part on its 10 makes a 10, and a Vanguard shield nobody can break pulls it down.
+  const health = name => scoreTargetHealth(name);
+  const perfect = Object.fromEntries(
+    Object.entries(SCORE_BANDS.melee)
+      .filter(([name]) => name !== "Mobility" && name !== "Vanguard")
+      .map(([name, [top]]) => [name, (isTimed(name) ? 1 / top : top) * health(name) * 1.5]),
   );
-  const fairFlak = ratings => Object.entries(scoredWithoutMeta(ratings)).map(([id, { score }]) => isMeta(baseWeapons[id]) || score.Flak);
-  check(String(fairFlak(guns)) === String(fairFlak(boosted)), "Ignore meta: the Meltagun still changes other guns' Flak scores");
+  perfect.Carapace = 1e9;
+  check(scoresFrom("melee", perfect).score.Flak === 10, "Scores: the best at every part of Flak should get 10");
+  check(scoresFrom("melee", { ...perfect, Carapace: 1 }).exact.Flak < 10, "Scores: Vanguard shields should count towards Flak");
+  // A score only depends on its own weapon's damage, never on the best weapon, so a meta gun can't move anyone else.
+  for (const slot of ["melee", "ranged"]) {
+    const changed = Object.entries(weaponRatings(slot)).filter(
+      ([, rating]) => JSON.stringify(scoresFrom(slot, rating.raw).score) !== JSON.stringify(rating.score),
+    );
+    check(!changed.length, `Scores: ${changed.map(([id]) => id)} don't come from their own damage alone`);
+  }
   check(isCloseTo(sweptDamage(120, 100, 390), (120 / 5.5) * 390), "Beams: 4 hits to kill and 1.5 to move on should be 5.5 per enemy");
   check(isCloseTo(sweptDamage(120, 1e6, 390), (120 / 2.5) * 390), "Beams: can't waste a whole beam's damage on one enemy and count it");
   build.diff = SCORED_ON;
@@ -1767,7 +1810,7 @@ function testEnemyDebuffBlessings(check) {
 // Bonuses built into some weapons, as switches. Fully on, the game's numbers give:
 // Thunder Hammers 3 steps x 12.5% = +37.5% melee strength, Cruncher 4 x 10% = +40%, Crowbar 3 x 7.5% = +22.5%,
 // Penitent Eviscerator 4 x 12.5% with the special on = +50%, Novitiate Blade +25% for 0.65 s after a block,
-// Mechanicus Power Sword 6 charges x 5% = +30% (plus 4 x 12.5% windup),
+// Mechanicus Power Sword 4 x 12.5% windup (its 6 charges x 5% are counted at each hit, see testCombosWithBlocksAndPushes),
 // Relic Blade 3 x 8% = +24% heavy damage on a Heavy started while sprinting.
 // Shock Mauls electrocute (the p3 on every hit, with +10% damage against electrocuted enemies during its swings),
 // a planted Slab Shield blocks for x0.15 the stamina, and the Exterminator Mk III's special shell electrocutes.
@@ -1779,7 +1822,7 @@ function testBuiltInWeaponBonuses(check, isClose) {
     crowbar_p1_m1: { melee_power_level_modifier: 1.225 },
     combatsword_p4_m1: { melee_power_level_modifier: 1.25 },
     chainsword_2h_p2_m1: { melee_power_level_modifier: 1.5 },
-    powersword_p3_m1: { melee_power_level_modifier: 1.8 },
+    powersword_p3_m1: { melee_power_level_modifier: 1.5 },
     powersword_2h_p1_m1: { melee_heavy_damage: 1.24 },
     powermaul_p1_m1: { electrocutes: 1 },
     powermaul_p3_m1: { electrocutes: 1, damage_vs_electrocuted: 1.1 },

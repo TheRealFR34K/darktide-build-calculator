@@ -3,9 +3,18 @@
 <head>
 <meta charset="utf-8">
 <!-- Blocks this page from loading or sending anything over the internet, except the visit counter (website only, see the end of the page). -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: https://fr34k-calc.goatcounter.com">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: 'self' https://fr34k-calc.goatcounter.com; manifest-src 'self'">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>FR34K's Darktide Build Calculator</title>
+<!-- Lets phones install the site from the browser (Add to Home Screen) with its own icon, full screen. -->
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+<meta name="theme-color" content="#161b11">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="DT Calc">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
 <meta name="description" content="Free build planner and damage calculator for Warhammer 40,000: Darktide. Plan talents, weapons, blessings, perks and curios, see your damage on any enemy up to Havoc 40, and compare every weapon.">
 <link rel="canonical" href="https://therealfr34k.github.io/darktide-build-calculator/">
 <!-- What Discord, Reddit and others show when someone shares the link. -->
@@ -24,13 +33,15 @@
 <body>
 <header id="top"></header>
 <main id="main"></main>
-<footer>Fan-made and unofficial, not affiliated with Fatshark or Games Workshop. This page is one file that runs only in your browser and installs nothing. The website counts visits with GoatCounter (no cookies, nothing personal: just that the page was opened). The downloaded file never contacts the internet. Saved builds stay in your own browser. Numbers come from the public Darktide source code dump.<br>
+<footer>Fan-made and unofficial, not affiliated with Fatshark or Games Workshop. This page is one file that runs only in your browser and installs nothing. The website counts visits with GoatCounter (no cookies, nothing personal: just that the page was opened). The downloaded file never contacts the internet. Saved builds stay in your own browser. Numbers come from the public Darktide source code dump. Talent icons © Fatshark / Games Workshop, used for this free fan tool.<br>
 For Darktide bugs, weapon comparisons, melee combos and patch notes checked against the code, see <a href="https://cogmaxxing.github.io/" target="_blank" rel="noopener">Cogmaxxing</a> by Keet (work in progress).</footer>
 <script>
 "use strict";
 const GAME = {{data}};
 const SAVED_RATINGS = {{ratings}};
 const DUMP_PICKS = {{dumps}};
+// Talent icons from the game, see data/talent-icons.json. Empty if that file is gone: the tree then shows names.
+const TALENT_ICONS = {{icons}};
 {{scripts}}
 </script>
 <script>

@@ -43,10 +43,17 @@ const equipped = hand => weaponsById[build[hand].id];
 
 // Every weapon is exported with all five stats at 80%.
 // weapon.dump[stat] lists the numbers that change when that stat is at 60% instead, by path.
+// The same weapon with the same dump stat is the same copy each time, so what's worked out for it is kept.
+const dumpedCopies = new WeakMap();
+
 function withDumpStat(weapon, stat) {
   const changes = weapon.dump[stat];
   if (!changes) return weapon;
+  if (!dumpedCopies.has(weapon)) dumpedCopies.set(weapon, {});
+  return (dumpedCopies.get(weapon)[stat] ??= dumpedCopy(weapon, changes));
+}
 
+function dumpedCopy(weapon, changes) {
   const copy = structuredClone({ ...weapon, dump: null });
   copy.dump = weapon.dump;
   for (const [path, values] of Object.entries(changes)) {

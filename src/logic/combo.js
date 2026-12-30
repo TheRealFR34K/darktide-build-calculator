@@ -1,6 +1,6 @@
 // Strings your melee weapon's attacks together, following the chains the game allows.
 
-const COMBO_INPUTS = { light: "Light", heavy: "Heavy", push: "Push", follow: "Push attack", special: "Special" };
+const COMBO_INPUTS = { light: "Light", heavy: "Heavy", push: "Push", follow: "Push attack", special: "Special", block: "Block" };
 
 const POWER_UP_KINDS = new Set(["toggle_special", "toggle_special_with_block", "activate_special"]);
 
@@ -13,7 +13,13 @@ const RECOVER_INTO = {
   push: "block",
   follow: "push_follow_up",
   special: "special_action",
+  block: "block",
 };
+
+// A block that only cancels the last attack is let go as soon as the game allows: after one step, or its
+// minimum_hold_time on weapons that have one (the Mechanicus Power Sword's is 0.25 s). Letting go of a block ends the
+// chain, so the next attack starts the combo from the top (action_block has no start_attack to chain to).
+const shortBlock = block => Math.max(1 / STEPS_PER_SECOND, inGameSteps((block.mh || 0) / block.ts));
 const timeUntilNext = (action, input) =>
   action.c[input] ? inputTime(action, input) : inGameSteps((realDuration(action.tt) ? action.tt : 0) / action.ts);
 
@@ -31,6 +37,8 @@ function nextAction(weapon, state, input) {
       return (windup?.c[`${input}_attack`] || windup?.c[`${input}_attack_special`])?.[0];
     case "push":
       return acts.action_block?.c.push?.[0];
+    case "block":
+      return acts.action_block ? "action_block" : null;
     case "follow":
       return chainTo("push_follow_up");
     case "special": {
@@ -47,8 +55,20 @@ function nextAction(weapon, state, input) {
 
 const comboStart = weapon => ({ windup: startingWindup(weapon.acts), last: null, isPowered: false });
 
+// The same input from the same state always does the same, and the combo search asks a lot.
+// Nothing changes the steps it returns, so they're shared.
+const stepCache = new WeakMap();
+
 // Does one input. Returns the step, and the state the weapon is in afterwards.
 function comboStep(weapon, state, input) {
+  if (!stepCache.has(weapon)) stepCache.set(weapon, new Map());
+  const cache = stepCache.get(weapon);
+  const key = `${state.windup}|${state.last}|${state.isPowered}|${input}`;
+  if (!cache.has(key)) cache.set(key, workOutStep(weapon, state, input));
+  return cache.get(key);
+}
+
+function workOutStep(weapon, state, input) {
   const { acts } = weapon;
   let name = nextAction(weapon, state, input);
   if (!acts[name]) return null;
@@ -61,7 +81,10 @@ function comboStep(weapon, state, input) {
     followUp(last || acts.action_wield, "special_action", state.isPowered)?.[0] !== name &&
     !!acts[state.windup];
   // The game lets you cancel some swings before they land, but then they don't hit anything.
-  const landed = last?.k === "sweep" ? (last.ds || 0) / last.ts : 0;
+  // A block that cancels a swing waits for its whole damage window: the swing moves along its arc a bit each frame
+  // of the window (action_sweep.lua _update_sweep), so one cut short barely reaches anyone.
+  const hitUntil = input === "block" ? (last?.de ?? last?.ds) : last?.ds;
+  const landed = last?.k === "sweep" ? (hitUntil || 0) / last.ts : 0;
   let before = last ? Math.max(landed, timeUntilNext(last, isFromWindup ? "start_attack" : RECOVER_INTO[input])) : 0;
   if (isFromWindup) before += inputTime(acts[state.windup], "special_action");
   let windupTime = 0;
@@ -71,6 +94,8 @@ function comboStep(weapon, state, input) {
     before += windupTime;
   } else if (input === "push") {
     before += inputTime(acts.action_block, "push");
+  } else if (input === "block") {
+    before += shortBlock(acts.action_block);
   }
   if (acts[name].k === "windup") {
     windupTime = inputTime(acts[name], "light_attack_special");
@@ -121,6 +146,27 @@ function comboStepsFor(weapon, inputs) {
     state = next.state;
   }
   return { steps, state };
+}
+
+// Can stamina keep up with the pushes in a loop that repeats forever? Each push costs the weapon's push cost, and
+// stamina comes back at the class's rate once it has gone unused for the class's delay (stamina.lua). Times are at
+// normal attack speed.
+function pushesKeepUp(weapon, loop) {
+  const starts = [];
+  let time = 0;
+  for (const step of loop) {
+    time += step.before;
+    if (step.isPush) starts.push(time);
+  }
+  if (!starts.length) return true;
+  if (!weapon.push) return false;
+  const { sreg, sdel } = currentClass().base;
+  let back = 0;
+  starts.forEach((start, index) => {
+    const next = index + 1 < starts.length ? starts[index + 1] : starts[0] + time;
+    back += sreg * Math.max(0, next - start - sdel);
+  });
+  return back >= starts.length * weapon.push - 1e-9;
 }
 
 // Plays the combo against one enemy, and stops when it's dead.

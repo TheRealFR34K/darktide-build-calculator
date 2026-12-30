@@ -6,7 +6,7 @@ const modeBox = (kind, id, text, checked = isPicked(kind, id)) =>
 
 const counted = yes => (yes ? `<span class="counted yes">In the numbers</span>` : `<span class="counted no">Not in the numbers</span>`);
 
-function modeBugCards(kind) {
+function modeBugCards(kind, className = "wide") {
   const bugs = modeBugs(kind);
   if (!bugs.length) return "";
   const items = bugs.map(
@@ -16,7 +16,7 @@ function modeBugCards(kind) {
     `Known bugs in ${MODE_NAMES[kind]}`,
     `<ul class="mode-bugs">${items.join("")}</ul>` +
       note(`Found by Keet. We read the game's code behind each one, but didn't test them in game.`),
-    "wide",
+    className,
   );
 }
 
@@ -71,7 +71,7 @@ const MAELSTROM_DEAD = [
 function maelstromPage() {
   const rows = MAELSTROM_PICKS.map(pick => [modeBox("maelstrom", pick.id, `<b>${pick.name}</b>`), pick.what(), counted(true)]);
   const dead = MAELSTROM_DEAD.map(effect => [
-    `<b>${effect.name}</b> ${bugLabel("bug")}`,
+    `<b>${effect.name}</b> ${bugWord("bug")}`,
     `${effect.what()} <b>The game hasn't given this since 1.13.0.</b>`,
     counted(false),
   ]);
@@ -161,7 +161,7 @@ function havocPage() {
           counted(true),
         ],
         ["Gunners fire more often", `Enemy gunners wait ${percent(HAVOC_MODE.auricShots)} as long between bursts. Counted when Enemy damage on me counts by seconds.`, counted(true)],
-        ["Harder to stagger", `Loaded, but the game never reads it ${bugLabel("bug")}. Enemies keep their normal stagger, and so does the calculator.`, counted(false)],
+        ["Harder to stagger", `Loaded, but the game never reads it ${bugWord("bug")}. Enemies keep their normal stagger, and so does the calculator.`, counted(false)],
         ["More captains, the Twins, bigger hordes", "Spawns only.", counted(false)],
       ]
     : [];
@@ -188,13 +188,11 @@ function havocPage() {
             Tick the ones with a box when your mission has them.`),
         "wide",
       )}
-      ${card(`Always on at Havoc ${rank.r}`, table(["Modifier", "At this rank", "Here"], rankRows, true) + note("The levels come from the game's own table of ranks."), "wide")}
-      ${
-        fading.length
-          ? card(`The Emperor's Fading Light (from Havoc ${fadingRank})`, table(["Effect", "What it does", "Here"], fading, true), "wide")
-          : ""
-      }
-      ${modeBugCards("havoc")}
+      ${card(`Always on at Havoc ${rank.r}`, splitTable(["Modifier", "At this rank", "Here"], rankRows, true) + note("The levels come from the game's own table of ranks."), "wide")}
+      <div class="wide grid pair">
+        ${fading.length ? card(`The Emperor's Fading Light (from Havoc ${fadingRank})`, table(["Effect", "What it does", "Here"], fading, true)) : ""}
+        ${modeBugCards("havoc", "")}
+      </div>
     </div>`;
 }
 
@@ -204,7 +202,7 @@ function mortisRow(buff) {
   const picks = view.modes.mortis;
   const isOn = !!picks[buff.id];
   const bugs = mortisBuffBugs(buff.id)
-    .map(bug => ` ${bugLabel(bug.kind)} <small>${escapeHtml(bug.what)} ${keetPageLink(bug.card, "Keet's card")}.</small>`)
+    .map(bug => ` ${bugTip(bug.kind, `${escapeHtml(bug.what)} ${keetPageLink(bug.card, "Keet's card")}.`)}`)
     .join("");
   const extras = [];
   if (isOn && mortisMomentary(buff).length) {
@@ -257,7 +255,7 @@ function mortisPage() {
           <ul class="everything">${notCounted
             .map(buff => {
               const bugs = mortisBuffBugs(buff.id)
-                .map(bug => ` ${bugLabel(bug.kind)} <small>${escapeHtml(bug.what)} ${keetPageLink(bug.card, "Keet's card")}.</small>`)
+                .map(bug => ` ${bugTip(bug.kind, `${escapeHtml(bug.what)} ${keetPageLink(bug.card, "Keet's card")}.`)}`)
                 .join("");
               return `<li><b>${escapeHtml(buff.n)}</b>${bugs}<br>${gameText(buff.d)}</li>`;
             })

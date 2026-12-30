@@ -61,8 +61,10 @@ function addWeaponSources(hand, add) {
   if (weapon.blessed) add(`b${hand}`, `${weapon.family}, blessed with its special`, "", weapon.blessed, slot);
 
   // Built into the weapon but only now and then (holding a charged attack, right after a block), so they're switches.
-  for (const id of new Set((weapon.own || []).map(effect => effect.b))) {
-    const effects = weapon.own.filter(effect => effect.b === id);
+  // Special charges held are counted at every hit (withCharges in attacks.js), so they aren't a switch.
+  const own = (weapon.own || []).filter(effect => !effect.perCharge);
+  for (const id of new Set(own.map(effect => effect.b))) {
+    const effects = own.filter(effect => effect.b === id);
     add(`o${hand}:${id}`, `${weapon.family}, built in (${effects[0].how})`, "", effects, slot);
   }
 

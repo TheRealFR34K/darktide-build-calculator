@@ -11,7 +11,8 @@ Build planner and damage calculator for Warhammer 40,000: Darktide, for every cl
 - Full talent trees, weapons, marks, blessings, perks and curios for each class
 - Your damage against any enemy, including brittle, marked, staggered or burning ones
 - What staggers any enemy, for how long, and a combo builder for your melee weapon
-- A cheat sheet that scores every weapon 1 to 10 against each armour type on Havoc 40, counting bonuses only as often as they'd really run, with the build that gets it there
+- Melee scores try every combo of up to five steps: lights, heavies, specials, block cancels, and pushes as long as stamina keeps up. The Mechanicus Power Sword's charges are counted at every hit
+- A cheat sheet that scores every weapon 1 to 10 on how fast it kills each armour type on Havoc 40 (seconds to kill one, or enemies a second in a horde), on fixed cut-offs, so a meta weapon can't drag other scores down. The real kill speed shows under each score
 - The same scores for your own build, with your perks, blessings, curios and talents
 - Bleed, burn, grenades, full Meltagun beams, Plasma Gun heat, and damage per second with reloads, venting and quelling counted
 - Maelstrom, Havoc, Mortis Trials and Expedition tabs: tick the modifiers your mission has and every number follows, known bugs included
@@ -82,6 +83,6 @@ Read this first, because it acts on your account through the game's own menus:
 
 Made by FR34K, with help from Gus, his clanka.
 
-Thanks to Keet, who makes [Cogmaxxing](https://cogmaxxing.github.io/). Keet and his AI assistant checked this calculator against the game's code and found the 16 mistakes fixed in 1.9.2. Keet also found the bugged talents and blessings marked with a **!**. The details are on [Keet's bug page](https://cogmaxxing.github.io/bugs.html).
+Thanks to Keet, who makes [Cogmaxxing](https://cogmaxxing.github.io/). Keet and his AI assistant checked this calculator against the game's code and found the 16 mistakes fixed in 1.9.2. Keet also found the bugged talents and blessings marked with a **!**. The details are on [Keet's bug page](https://cogmaxxing.github.io/bugs.html). The longer combo search in 2.2 (block cancels, pushes in a loop, special charges) follows the combo pages on Cogmaxxing.
 
 Fan-made and unofficial. Not affiliated with Fatshark or Games Workshop.

@@ -13,16 +13,64 @@ function buildPage() {
     weaponCard("r"),
   ];
   return `
-    ${build.m.id || build.r.id ? "" : startHere()}
-    <div class="grid">${pickers.join("")}</div>
-    <div class="columns">${results.join("")}</div>
-    ${buffSwitches()}
+    ${startHere()}
+    ${jargonLegend("showBuildLegend")}
+    <div class="pack">${[glanceCard(), ...pickers, ...results, buffSwitches()].join("")}</div>
     ${breakdownCard()}`;
 }
 
+// Always there, one line. With nothing picked yet it also says how to open a build someone shared.
 const startHere = () =>
-  note(`<b>New here?</b> Pick your class and difficulty up top, then your weapons. Take talents on the Talents tab, and open
-    Damage I deal to see what it does. Or pick something under Load a build to look at a finished one.`);
+  `<p class="havoc-note"><b>Start here:</b> pick your class and weapons, take talents on the Talents tab, then read
+    <b>Your build at a glance</b>. The Cheat sheet compares every weapon.${
+      build.m.id || build.r.id ? "" : " Got a build code from someone? Press Paste code."
+    }</p>`;
+
+/* ---- At a glance ---- */
+
+const GLANCE_ARMOURS = ["Unarmoured", "Infested", "Flak", "Maniac", "Carapace", "Unyielding"];
+
+// For each armour, the better of your two weapons with everything you picked (the With build scores), then the
+// survival numbers from the You card.
+function glanceCard() {
+  const hands = HANDS.filter(equipped);
+  if (!hands.length) return "";
+  const title = "Your build at a glance";
+  if (hands.some(hand => !ratingsOrWait(slotOf(hand)))) return card(title, `<p class="scores">Working out scores...</p>`);
+
+  const weapons = hands.map(hand => ({
+    hand,
+    score: onDifficulty(SCORED_ON, () => buildScores(hand)),
+    speeds: killSpeeds(lastBuildRating[hand].raw),
+  }));
+  const rows = GLANCE_ARMOURS.map(name => {
+    const shown = name === "Flak" ? "Flak elite" : name; // same as the cheat sheet: Flak shows the Scab Rager time
+    const isBetter = (a, b) => b.score[name] > a.score[name] || (b.score[name] === a.score[name] && b.speeds[shown] > a.speeds[shown]);
+    const best = weapons.reduce((a, b) => (isBetter(a, b) ? b : a));
+    return [
+      term(name),
+      `${scoreBadge(best.score[name])} <small class="kill">${killText(shown, best.speeds[shown])}</small>`,
+      `<small>${escapeHtml(weaponName(equipped(best.hand)))}</small>`,
+    ];
+  });
+
+  const always = playerDefence(false);
+  const switched = playerDefence(true);
+  const row = (name, show) => [name, withSwitches(show(always), show(switched))];
+  return card(
+    title,
+    note(`Your best weapon against each armour, with your whole build, on the cheat sheet's fixed cut-offs (${term("Havoc 40")}).`) +
+      `<table class="glance">${rows.map(cells => `<tr>${cells.map(cell => `<td>${cell}</td>`).join("")}</tr>`).join("")}</table>` +
+      table(
+        ["", ""],
+        [
+          row(term("Toughness"), you => whole(you.toughness)),
+          row("Health", you => whole(you.health)),
+          row("Damage taken", you => percent(generalDamageTaken(you.stats))),
+        ],
+      ),
+  );
+}
 
 /* ---- Picking gear ---- */
 
@@ -66,7 +114,7 @@ function weaponScores(hand, weapon) {
   const ratings = ratingsOrWait(weapon.slot);
   if (!ratings) return `<p class="scores">Working out scores...</p>`;
   const base = ratings[weapon.id].score;
-  const built = onDifficulty(SCORED_ON, () => buildScores(hand, ratings));
+  const built = onDifficulty(SCORED_ON, () => buildScores(hand));
   const names = Object.keys(built);
 
   const change = name => {
@@ -78,13 +126,13 @@ function weaponScores(hand, weapon) {
   const row = (title, cells) => `<tr><th>${title}</th>${cells.map(cell => `<td>${cell}</td>`).join("")}</tr>`;
   return `
     <div class="score-box"><table class="score-rows">
-      ${row("", names)}
+      ${row("", names.map(name => term(name)))}
       ${row("Base", names.map(name => scoreBadge(base[name])))}
       ${row("With build", names.map(name => scoreBadge(built[name]) + change(name)))}
     </table></div>
-    <p class="scores">Mobility ${scoreBadge(base.Mobility)}</p>
+    <p class="scores">${term("Mobility")} ${scoreBadge(base.Mobility)}</p>
     ${note(`Base is the cheat sheet's score: the weapon with no perks or blessings. With build adds your own perks,
-      blessings, dump stat, curios and talents, so it can go past 10. Both are always on Havoc 40. Bonuses that come and go count for how often they'd really be up.`)}
+      blessings, dump stat, curios and talents, so it can go past 10. Both are always on ${term("Havoc 40")}. Bonuses that come and go count for how often they'd really be up.`)}
     ${weapon.slot === "melee" ? viewSwitch("perfectParries", "Count perfect parries") : ""}`;
 }
 
@@ -96,7 +144,7 @@ function dumpStatPicker(hand, weapon) {
   const summary = dumped
     ? weapon.stats.map(stat => `${escapeHtml(stat.n)} ${stat.k === dumped ? "<b>60</b>" : "80"}`).join(", ")
     : "Nothing picked yet, so this counts all five stats at 80. No real roll does that.";
-  return `<label>Dump stat${dropdown(hand + ".d", options)}</label>${note(summary)}`;
+  return `<label>${term("Dump stat")}${dropdown(hand + ".d", options)}</label>${note(summary)}`;
 }
 
 // Same as a blessing: a circle for weapons with a listed bug.
@@ -175,16 +223,16 @@ function youCard() {
     table(
       ["", "Without buffs", "With your buffs"],
       [
-        row("Toughness", you => whole(you.toughness)),
+        row(term("Toughness"), you => whole(you.toughness)),
         row("Health", you => whole(you.health)),
         row("Damage taken", you => percent(generalDamageTaken(you.stats))),
-        row("Toughness damage taken", you =>
+        row(term("Toughness damage taken"), you =>
           percent(
             multiplier(you.stats, "toughness_damage_taken_multiplier") *
               multiplier(you.stats, "toughness_damage_taken_modifier"),
           ),
         ),
-        row("Toughness gained back", you => percent(multiplier(you.stats, "toughness_replenish_modifier"))),
+        row(term("Toughness gained back"), you => percent(multiplier(you.stats, "toughness_replenish_modifier"))),
         ...armed.map(hand =>
           weaponRow(hand, handName(hand) + " crit", (stats, weapon) => percent(critChance(stats, weapon))),
         ),
@@ -219,7 +267,7 @@ function holdingCard() {
         row("Stamina regen", held => oneDecimal(held.staminaRegen) + " / s"),
         row("Starts refilling after", held => upToTwoDecimals(held.staminaDelay) + " s"),
         row("Empty to full", held => oneDecimal(held.staminaRefill) + " s"),
-        row("<b>Good dodges in a row</b>", held => whole(held.dodges)),
+        row(`<b>${term("Good dodges")} in a row</b>`, held => whole(held.dodges)),
         row("Dodge distance", held => percent(held.dodgeDistance)),
         regenRow("<b>Toughness regen</b>, alone", 0),
         ...(hasDog ? [regenRow("Just you and your dog", 1)] : []),
@@ -296,7 +344,7 @@ function resistanceCard() {
   const describe = taken => (taken > 1.0005 ? `+${percent(taken - 1)} more` : `${percent(1 - taken)} less`);
   const rows = switched.found.map(({ name, taken, total }) => {
     const before = always.found.find(other => other.name === name)?.taken ?? 1;
-    return [`<b>${escapeHtml(name)}</b>`, withSwitches(describe(before), describe(taken)), `<b>${describe(total)}</b>`];
+    return [`<b>${name === "Corruption" ? term(name) : escapeHtml(name)}</b>`, withSwitches(describe(before), describe(taken)), `<b>${describe(total)}</b>`];
   });
   const general = isChanged(switched.general) ? ` (${describe(switched.general)} from everything)` : "";
 
@@ -326,12 +374,12 @@ function teammatesCard() {
       [
         row("<b>Revive, rescue or pull up a teammate</b>", helpTime(REVIVE_SECONDS)),
         row("Cut someone out of a net", helpTime(NET_SECONDS)),
-        row("Max wounds", stats => whole(maxWounds(stats))),
+        row(term("Wounds", "Max wounds"), stats => whole(maxWounds(stats))),
         percentRow("Block cost", "block_cost_multiplier"),
         percentRow("Sprint stamina cost", "sprinting_cost_multiplier"),
         percentRow("All stamina costs", "stamina_cost_multiplier"),
         percentRow("Movement speed", "movement_speed"),
-        percentRow("Coherency size", "coherency_radius_modifier"),
+        percentRow(term("Coherency", "Coherency size"), "coherency_radius_modifier"),
       ],
     ),
   );
@@ -364,7 +412,6 @@ function buffSwitches() {
     <p><button data-action="all-off">All off</button> <button data-action="all-on">Everything maxed</button></p>
     ${switches.join("") || note("Nothing here yet. Pick talents and blessings first.")}
     ${missing}`,
-    "wide",
   );
 }
 

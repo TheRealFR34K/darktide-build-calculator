@@ -11,6 +11,8 @@ ROOT = Path(__file__).resolve().parent
 SRC = ROOT / "src"
 RATINGS = ROOT / "data" / "ratings.json"
 DUMPS = ROOT / "data" / "dump-picks.json"
+# Fatshark's talent icons, made by ../talent-icons/pack.py. Delete this file to take them all out again.
+ICONS = ROOT / "data" / "talent-icons.json"
 
 # Order matters: each file can use the ones before it.
 SCRIPTS = [
@@ -39,9 +41,9 @@ SCRIPTS = [
     "logic/mission.js",
     "logic/kills.js",
     "logic/build-code.js",
-    "logic/ready-made.js",
     "pages/html.js",
     "pages/hidden-details.js",
+    "pages/terms.js",
     "pages/build-page.js",
     "pages/breakdown.js",
     "pages/recharge-cards.js",
@@ -71,6 +73,7 @@ def make_page(data=ROOT / "data" / "game.json", extra_script=""):
         # The cheat sheet scores, worked out ahead of time by tests/make-ratings.js.
         "{{ratings}}": (read(RATINGS).strip() if RATINGS.exists() else "{}").replace("</", "<\\/"),
         "{{dumps}}": read(DUMPS).strip() if DUMPS.exists() else "{}",
+        "{{icons}}": read(ICONS).strip() if ICONS.exists() else '{"icons":{},"nodes":{}}',
     }
     page = read(SRC / "page.html")
     for placeholder, content in parts.items():

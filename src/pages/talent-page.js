@@ -3,10 +3,21 @@
 const treeFor = isStimm => (isStimm ? currentClass().stim : currentClass());
 const takenIn = isStimm => (isStimm ? build.stim : build.tal);
 
+// The game's own talent icons (TALENT_ICONS, from data/talent-icons.json). With them the tree sits at the game's
+// exact positions; without them (file removed) it falls back to name boxes spread out so the names fit.
+const iconFor = (node, isStimm) =>
+  TALENT_ICONS.icons[TALENT_ICONS.nodes[isStimm ? "broker_stimm" : build.cls]?.[node.id]];
+const treeHasIcons = (tree, isStimm) => tree.nodes.some(node => iconFor(node, isStimm));
+const ICON_TREE_SCALE = 0.7;
+// Icon size in the game's own units, before ICON_TREE_SCALE.
+const ICON_SIZE = { stat: 50, start: 56, keystone: 80, ability: 74, ability_choice: 74, tactical: 74, aura: 74 };
+const iconSize = node => (ICON_SIZE[node.ty] ?? 62) * ICON_TREE_SCALE;
+
 function talentPage(isStimm) {
   const tree = treeFor(isStimm);
   const taken = takenIn(isStimm);
-  const place = treeLayout(tree, isStimm ? 1.15 : 0.82);
+  const withIcons = treeHasIcons(tree, isStimm);
+  const place = withIcons ? iconTreeLayout(tree) : treeLayout(tree, isStimm ? 1.15 : 0.82);
   const nodes = nodesById(tree);
   const isTaken = node => node.ty === "start" || taken.includes(node.id);
 
@@ -30,34 +41,58 @@ function talentPage(isStimm) {
     const name = node.ty === "start" ? "Start" : node.n;
     const bug = knownBug(node.t);
     if (bug) state += " flagged " + bug;
+    const icon = withIcons && iconFor(node, isStimm);
+    if (withIcons) {
+      const size = iconSize(node);
+      const inside = icon ? `<img src="data:image/webp;base64,${icon}" alt="">` : node.ty === "start" ? "Start" : "";
+      return `<button class="node icon ty-${escapeHtml(node.ty)}${state}" aria-label="${escapeHtml(name)}"
+        style="left:${x - size / 2}px;top:${y - size / 2}px;width:${size}px;height:${size}px"
+        data-node="${escapeHtml(node.id)}" data-stimm="${isStimm ? 1 : 0}">${inside}</button>${bugBadge(node, bug, x + size / 2 - 8, y - size / 2 - 8)}`;
+    }
     return `<button class="node ty-${escapeHtml(node.ty)}${state}" style="left:${x - 45}px;top:${y - 20}px"
-      data-node="${escapeHtml(node.id)}" data-stimm="${isStimm ? 1 : 0}">${escapeHtml(name)}</button>`;
+      data-node="${escapeHtml(node.id)}" data-stimm="${isStimm ? 1 : 0}">${escapeHtml(name)}</button>${bugBadge(node, bug, x + 37, y - 28)}`;
   });
 
   return `
     <div class="bar">
       <b>${pointsSpent(tree, taken)} / ${tree.pts} points</b>
       <button data-action="${isStimm ? "clear-stimm" : "clear-talents"}">Clear</button>
-      <span class="note">Click to take or drop. Hover or tap for the details. Crossed out means it can't go with something you have. <b class="bug-mark">!</b> means it doesn't do what it says. ${keetPageLink(KEET_SECTIONS[build.cls], "Keet's bug list for this class")}</span>
+      <span class="note">Click to take or drop. Hover or tap for the details. ${withIcons ? "A red dashed ring" : "Crossed out"} means it can't go with something you have. <b class="bug-mark">!</b> means it doesn't do what it says. ${keetPageLink(KEET_SECTIONS[build.cls], "Keet's bug list for this class")}</span>
     </div>
     ${isStimm ? "" : loadoutBox() + buggedBox()}
-    <div id="talent-details">Point at a talent to read it.</div>
-    <div class="talent-tree">
+    <div id="talent-details" role="tooltip"></div>
+    <div class="talent-tree${withIcons ? " with-icons" : ""}">
       <div style="position:relative;width:${place.width}px;height:${place.height}px">
         <svg width="${place.width}" height="${place.height}">${lines.join("")}</svg>
         ${buttons.join("")}
       </div>
-    </div>`;
+    </div>
+    ${withIcons ? `<p class="note icon-credit">Talent icons © Fatshark / Games Workshop.</p>` : ""}`;
 }
 
-const bugTag = talentId => bugLabel(knownBug(talentId));
+// The "!" on a bugged talent: a link of its own to Keet's write-up (the talent's own card if it has one).
+function bugBadge(node, bug, left, top) {
+  if (!bug) return "";
+  const section = talentNotes(node.t)[0]?.card ?? KEET_SECTIONS[build.cls];
+  const what = bug === "bug" ? "Bugged" : "Text is off";
+  return `<a class="node-bug ${bug}" href="${KEET_BUG_PAGE}#${section}" target="_blank" rel="noopener"
+    style="left:${left}px;top:${top}px" title="${what}: open Keet's page" aria-label="${what}: ${escapeHtml(node.n)}, open Keet's page">!</a>`;
+}
+
+const bugTag = talentId => bugWord(knownBug(talentId));
 const keetLink = () => keetPageLink(KEET_SECTIONS[build.cls]);
 
 // The talents you have that don't do what they say. Keet's page has the details.
 function buggedBox() {
   const flagged = [...builtInTalents(), ...takenTalents()].filter(talent => knownBug(talent.t));
   if (!flagged.length) return "";
-  const list = flagged.map(talent => `<li>${gameText(talent.n)} ${bugTag(talent.t)}${talentNoteText(talent.t)}</li>`).join("");
+  const list = flagged
+    .map(talent => {
+      // One marker per talent: the game-wide notes go inside the same pop-up instead of a second "!".
+      const notes = talentNotes(talent.t).map(entry => `${escapeHtml(entry.what)} ${keetPageLink(entry.card, "Details on Keet's page")}.`);
+      return `<li>${gameText(talent.n)} ${bugTip(knownBug(talent.t), [...notes, `Found by Keet. ${keetLink()}.`].join("<br>"))}</li>`;
+    })
+    .join("");
   return `<section class="bugged">
     <h3>Not working as described in your build</h3>
     <ul>${list}</ul>
@@ -68,7 +103,7 @@ function buggedBox() {
 // The game-wide bugs that touch this talent, each with a link to its own card.
 const talentNoteText = talentId =>
   talentNotes(talentId)
-    .map(entry => `<br><small>${bugLabel(entry.kind)} ${escapeHtml(entry.what)} ${keetPageLink(entry.card, "Details on Keet's page")}.</small>`)
+    .map(entry => `<br><small>${bugWord(entry.kind)} ${escapeHtml(entry.what)} ${keetPageLink(entry.card, "Details on Keet's page")}.</small>`)
     .join("");
 
 // What the box above the tree shows. The Sister picks two Acts of Faith in place of a blitz and an ability.
@@ -128,6 +163,20 @@ function stretchToFit(nodes, scale) {
     for (let down = scale; down <= tallest; down += 0.02) if (fits(across, down)) return { across, down };
   }
   return { across: scale, down: scale };
+}
+
+// The game's own positions, 1:1, just shrunk: icons are small enough that nothing needs spreading out.
+function iconTreeLayout(tree) {
+  const xs = tree.nodes.map(node => node.x);
+  const ys = tree.nodes.map(node => node.y);
+  const edge = 50;
+  const left = Math.min(...xs) - edge;
+  const top = Math.min(...ys) - edge;
+  return {
+    width: (Math.max(...xs) - left + edge) * ICON_TREE_SCALE,
+    height: (Math.max(...ys) - top + edge) * ICON_TREE_SCALE,
+    position: node => ({ x: (node.x - left) * ICON_TREE_SCALE, y: (node.y - top) * ICON_TREE_SCALE }),
+  };
 }
 
 // Fits the game's own node positions onto the page.

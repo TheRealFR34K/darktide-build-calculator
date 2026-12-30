@@ -8,8 +8,7 @@ function weaponCard(hand) {
   const isCharged = Object.values(weapon.acts).some(action => action.cd);
   return card(
     escapeHtml(weaponName(weapon)) + weaponBugMark(weapon),
-    weaponBugNotes(weapon) +
-      table(["Damage", "In-game card", "With your build"], cardDamageRows(hand)) +
+    table(["Damage", "In-game card", "With your build"], cardDamageRows(hand)) +
       table(["", ""], weaponFacts(hand)) +
       note(`The first number matches the card in the game. The second adds your talents, blessings and perks that work on any
         enemy. Bonuses that come and go in a fight (stacking damage, Strength on a charge and so on) only show here once
@@ -88,14 +87,14 @@ function addMeleeFacts(weapon, add) {
   }
   for (const combo of combos) {
     const label = escapeHtml(combo.label.replace(" combo", "").toLowerCase());
-    add(`<b>Cleave</b>, Poxwalkers per ${label.replace(/ swing$/, "")} swing`, stats => poxwalkersHit(combo, stats, weapon));
+    add(`<b>${term("Cleave")}</b>, Poxwalkers per ${label.replace(/ swing$/, "")} swing`, stats => poxwalkersHit(combo, stats, weapon));
   }
 }
 
 function addShotCleave(weapon, add) {
   const isShotgun = attack => attack.swings[0].profile.pel;
   const shot = attacksOf(weapon).find(attack => attack.kind === "shot" && !isShotgun(attack));
-  if (shot) add("<b>Cleave</b>, Poxwalkers per shot", stats => poxwalkersHit(shot, stats, weapon));
+  if (shot) add(`<b>${term("Cleave")}</b>, Poxwalkers per shot`, stats => poxwalkersHit(shot, stats, weapon));
 }
 
 function addChargeTimes(weapon, add) {

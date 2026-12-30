@@ -1,6 +1,7 @@
-// The 1 to 10 weapon scores. These are this calculator's own ranking, not the game's.
-// Each score is the weapon built for exactly that armour (see peak.js), with 80% stats and no talents.
-// Bonuses count for as much of the time as they'd really be running (see uptime.js).
+// The 1 to 10 weapon scores. These are this calculator's own scale, not the game's.
+// Each score is how fast the bare weapon (no perks, blessings or talents, a real maxed roll) kills a Havoc 40 enemy of
+// that armour with its best attack or combo (see peak.js), put on fixed bands (SCORE_BANDS), so it never depends on
+// how good other weapons are. Bonuses count for as much of the time as they'd really be running (see uptime.js).
 
 const RATING_NAMES = ["Unarmoured", "Infested", "Flak", "Maniac", "Carapace", "Unyielding", "Mobility"];
 
@@ -148,67 +149,134 @@ const areRatingsReady = slot => !!ratingCache[ratingKey(slot)];
 
 function ratingKey(slot) {
   const horde = rivals().map(rival => [rival.mass, rival.health]);
-  return JSON.stringify([slot, currentClass().base.crit, build.cls === "psyker", horde, slot === "melee" && view.perfectParries]);
+  const { crit, sreg, sdel } = currentClass().base;
+  // Stamina decides which pushes can go in a melee combo (pushesKeepUp).
+  const stamina = slot === "melee" ? [sreg, sdel] : [];
+  return JSON.stringify([slot, crit, build.cls === "psyker", horde, slot === "melee" && view.perfectParries, ...stamina]);
 }
 
 // Flak is mostly elites, but Scab and Dreg Bruisers come in hordes, and Moebian 21st puts armour on every Groaner and Poxwalker.
 // So it is half one tough enemy, half hordes (FR34K, Dec 29 2026). How the halves split between enemies is a guess.
 const FLAK_PARTS = { "Flak elite": 7, Vanguard: 2, "Scab horde": 3, "Dreg horde": 3, "Groaner horde": 3 }; // half one tough enemy, half hordes
 
-// A Scab Vanguard is Flak behind a Carapace shield with its own health (renegade_vanguard_shield_template.lua).
-const VANGUARD_SHIELD = 700 / (700 + 1675);
+/* ---- Scores are measured against enemies, not against other weapons ---- */
 
-// Each part is compared with the best weapon at it, because damage in one opening and damage per second don't add up.
-function flakBlend(raw, ratings) {
+// The Havoc 40 enemy each score is measured on. Hordes are a pack of HORDE_SIZE of them (peak.js rivals); the rest are one.
+const SCORE_TARGETS = {
+  Unarmoured: "chaos_newly_infected",
+  Infested: "chaos_poxwalker",
+  "Groaner horde": "chaos_armored_infected",
+  "Scab horde": "renegade_melee",
+  "Dreg horde": "cultist_melee",
+  "Flak elite": "renegade_berzerker",
+  Vanguard: "renegade_vanguard",
+  Maniac: "cultist_berzerker",
+  Carapace: "chaos_ogryn_executor",
+  Unyielding: "chaos_plague_ogryn",
+};
+const HORDE_PARTS = ["Unarmoured", "Infested", "Groaner horde", "Scab horde", "Dreg horde"];
+
+// A Scab Vanguard is Flak behind a Carapace shield with its own health (renegade_vanguard_shield_template.lua): you break
+// the shield at your Carapace speed, then kill it at your Flak elite speed.
+const VANGUARD_SHIELD_HEALTH = 700;
+
+// Havoc 40 health from the game's breed data (survival.js enemyHealth). Not healthNow: the damage page's "spawned as a
+// specialist" switch mustn't change the cheat sheet.
+const targetHealthCache = {};
+const scoreTargetHealth = name =>
+  (targetHealthCache[name] ??= onDifficulty(SCORED_ON, () => enemyHealth(enemiesById[SCORE_TARGETS[name]])));
+
+// How fast a weapon kills, as kills a second. For hordes that is damage a second over one enemy's health: each hit's
+// damage past the health it hits is already left out (attacks.js swingResult), but a hit that only finishes an enemy off
+// still counts in full, so it runs a little high. For one tough enemy it is 1 / seconds to kill it.
+function killSpeeds(raw) {
+  const speeds = {};
+  for (const name of Object.keys(SCORE_TARGETS)) {
+    if (name === "Vanguard") continue;
+    const damage = name === "Flak elite" ? raw["Flak elite"] ?? raw.Flak : raw[name];
+    speeds[name] = damage > 0 ? damage / scoreTargetHealth(name) : 0;
+  }
+  const flak = raw["Flak elite"] ?? raw.Flak;
+  speeds.Vanguard =
+    raw.Carapace > 0 && flak > 0 ? 1 / (VANGUARD_SHIELD_HEALTH / raw.Carapace + scoreTargetHealth("Vanguard") / flak) : 0;
+  return speeds;
+}
+
+// Fixed bands, set Dec 30 2026 from the 2.2 bare spreads: [what scores 10, what scores 1]. Hordes in enemies killed a
+// second, the rest in seconds to kill one, Mobility in dodges x distance. They were picked so that about the top 5% of
+// weapons that aren't Duelling Swords, Meltaguns or Latrine Shovels get a 10 and the middle one gets about 5 or 6. They
+// are never worked out again from the weapons, so a new or meta weapon can't push anyone else's score down.
+const SCORE_BANDS = {
+  melee: {
+    Unarmoured: [3.3, 1.1],
+    Infested: [2.7, 0.75],
+    "Groaner horde": [1.5, 0.47],
+    "Scab horde": [1.6, 0.5],
+    "Dreg horde": [2.2, 0.58],
+    "Flak elite": [3.9, 9.9],
+    Vanguard: [2.7, 7.6],
+    Maniac: [3, 8.3],
+    Carapace: [15, 40],
+    Unyielding: [75, 290],
+    Mobility: [5.4, 2.3],
+  },
+  ranged: {
+    Unarmoured: [8.6, 0.8],
+    Infested: [5.5, 0.77],
+    "Groaner horde": [3.8, 0.57],
+    "Scab horde": [3.8, 0.58],
+    "Dreg horde": [6.3, 0.63],
+    "Flak elite": [2.3, 7],
+    Vanguard: [2.5, 11],
+    Maniac: [1.7, 4.2],
+    Carapace: [15, 110],
+    Unyielding: [64, 160],
+    Mobility: [3.7, 2],
+  },
+};
+const isTimed = name => !HORDE_PARTS.includes(name) && name !== "Mobility";
+
+// A score with no rounding, on a log scale: each step is the same ratio faster. It can go past 10 or under 1.
+function bandScore(slot, name, speed) {
+  if (!(speed > 0)) return -Infinity;
+  const [top, bottom] = SCORE_BANDS[slot][name];
+  const [best, worst] = isTimed(name) ? [1 / top, 1 / bottom] : [top, bottom];
+  return 1 + (9 * Math.log(speed / worst)) / Math.log(best / worst);
+}
+
+// The 1 to 10 scores for one weapon, from its own damage only. With canPass10 (the Build tab's With build) a score can
+// go past 10, but never under 1.
+function scoresFrom(slot, raw, canPass10 = false) {
+  const speeds = { ...killSpeeds(raw), Mobility: raw.Mobility };
+  const limit = value => Math.max(1, canPass10 ? value : Math.min(10, value));
+  const exact = Object.fromEntries(Object.entries(speeds).map(([name, speed]) => [name, limit(bandScore(slot, name, speed))]));
   const shares = Object.values(FLAK_PARTS).reduce((total, share) => total + share);
-  return Object.entries(FLAK_PARTS).reduce((total, [part, share]) => {
-    const against = name => raw[name] / Math.max(...ratings.map(rating => rating.raw[name]));
-    const amount =
-      part === "Vanguard"
-        ? VANGUARD_SHIELD * against("Carapace") + (1 - VANGUARD_SHIELD) * against("Flak elite")
-        : against(part);
-    return total + (share / shares) * amount;
-  }, 0);
+  exact.Flak = Object.entries(FLAK_PARTS).reduce((total, [part, share]) => total + (share / shares) * exact[part], 0);
+  const score = Object.fromEntries(RATING_NAMES.map(name => [name, Math.round(exact[name])]));
+  return { score, exact };
+}
+
+// The number behind a score, for people: "3.5 s" to kill one, "1.8/s" for a horde.
+function killText(name, speed) {
+  if (!(speed > 0)) return "–";
+  if (!isTimed(name)) return `${speed.toFixed(1)} kills/s`;
+  const seconds = 1 / speed;
+  return seconds < 10 ? `${seconds.toFixed(1)} s` : `${whole(seconds)} s`;
 }
 
 function rateEveryWeapon(slot) {
   const weapons = GAME.weapons.filter(weapon => weapon.slot === slot);
   const ratings = Object.fromEntries(weapons.map(weapon => [weapon.id, rateWeapon(weapon)]));
-  const all = Object.values(ratings);
-  for (const { raw } of all) raw["Flak elite"] = raw.Flak;
-  for (const { raw } of all) raw.Flak = flakBlend(raw, all);
-  for (const name of RATING_NAMES) scoreAgainstBest(all, name);
+  for (const rating of Object.values(ratings)) {
+    rating.raw["Flak elite"] = rating.raw.Flak;
+    const { score, exact } = scoresFrom(slot, rating.raw);
+    rating.score = score;
+    rating.raw.Flak = exact.Flak; // the Flak blend, unrounded, so ties sort by it
+  }
   return ratings;
 }
 
-// 10 is the best there is, or within 5% of it. 5 is about half as good as the best.
-function scoreAgainstBest(ratings, name, rivals = ratings) {
-  const best = Math.max(...rivals.map(rating => rating.raw[name]));
-  for (const rating of ratings) {
-    rating.score[name] = Math.min(10, Math.max(1, Math.round((10 * rating.raw[name]) / best)));
-  }
-}
-
-/* ---- Ignoring the meta: these win so much that they drag everyone else's scores down ---- */
+/* ---- The meta: shown or hidden, never used to score anyone else ---- */
 
 const META_FAMILIES = { melee: "Duelling Sword", ranged: "Meltagun" };
 const isMeta = weapon => weapon.family === META_FAMILIES[weapon.slot];
-
-const withoutMetaCache = new WeakMap();
-
-// The same ratings, scored against the best weapon that isn't meta.
-function scoredWithoutMeta(ratings) {
-  if (!withoutMetaCache.has(ratings)) {
-    const copies = Object.fromEntries(
-      Object.entries(ratings).map(([id, rating]) => [id, { ...rating, raw: { ...rating.raw }, score: {} }]),
-    );
-    const others = Object.keys(copies).filter(id => !isMeta(baseWeapons[id]));
-    const fair = others.map(id => copies[id]);
-    for (const { raw } of Object.values(copies)) raw.Flak = flakBlend(raw, fair);
-    for (const name of RATING_NAMES) {
-      scoreAgainstBest(Object.values(copies), name, fair);
-    }
-    withoutMetaCache.set(ratings, copies);
-  }
-  return withoutMetaCache.get(ratings);
-}

@@ -169,7 +169,7 @@ function perilCard() {
       : "";
 
   return card(
-    "Peril",
+    term("Peril"),
     table(
       ["Holding", ...items.map(item => escapeHtml(item.name))],
       [

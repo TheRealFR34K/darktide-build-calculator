@@ -176,9 +176,9 @@ function everyDifficulty(attack) {
   });
   build.diff = chosen;
 
-  return `<details class="card" open>
+  return `<details class="card" ${view.showEveryDifficulty ? "open" : ""} data-remember="showEveryDifficulty">
     <summary><b>This attack on every difficulty</b>, Uprising to ${escapeHtml(difficulties.at(-1).n)}</summary>
-    ${table(comparisonHeadings("Difficulty"), rows)}
+    ${splitTable(comparisonHeadings("Difficulty"), rows)}
   </details>`;
 }
 

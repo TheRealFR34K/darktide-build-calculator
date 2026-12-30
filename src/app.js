@@ -131,7 +131,7 @@ function rememberCurrentBuild() {
 function ratingsOrWait(slot) {
   const ready = () => onDifficulty(SCORED_ON, () => areRatingsReady(slot));
   const ratings = () => onDifficulty(SCORED_ON, () => weaponRatings(slot));
-  if (ready()) return view.ignoreMeta ? scoredWithoutMeta(ratings()) : ratings();
+  if (ready()) return ratings();
   setTimeout(() => {
     if (ready()) return;
     ratings();
@@ -150,6 +150,8 @@ function draw() {
 
   find("#top").innerHTML = header();
   find("#main").innerHTML = PAGES[view.tab].draw();
+  packCards();
+  fitTree();
 
   const tree = find(".talent-tree");
   if (tree && scroll) Object.assign(tree, { scrollLeft: scroll.left, scrollTop: scroll.top });
@@ -157,14 +159,96 @@ function draw() {
   rememberCurrentBuild();
 }
 
+// Build tab: stacks the cards like Tetris. Each one, in order, goes into whichever column is shortest, so no gaps open
+// up under the short ones. As many 330 px columns as fit, up to 3; one on a phone.
+const PACK_COLUMN = 330;
+const PACK_GAP = 14;
+
+function packCards() {
+  const pack = find(".pack");
+  if (!pack?.querySelectorAll) return; // nothing to pack, or the test runner's stand-in page
+  const cards = [...pack.querySelectorAll(".card")].filter(card => card.parentElement.closest(".card") === null);
+  cards.forEach((card, index) => (card.dataset.order ??= index));
+  cards.sort((a, b) => a.dataset.order - b.dataset.order);
+  const count = Math.max(1, Math.min(3, Math.floor((pack.clientWidth + PACK_GAP) / (PACK_COLUMN + PACK_GAP))));
+  const columns = Array.from({ length: count }, () => {
+    const column = document.createElement("div");
+    column.className = "pack-column";
+    return column;
+  });
+  pack.replaceChildren(...columns);
+  for (const card of cards) {
+    const shortest = columns.reduce((a, b) => (b.offsetHeight < a.offsetHeight ? b : a));
+    shortest.append(card);
+  }
+}
+
+// Talents tab: shrinks the whole tree to the page width, so there's no box to scroll inside. On a narrow screen it
+// stops shrinking at TREE_SMALLEST (names stay readable) and only that row scrolls sideways. Icons stay
+// recognisable smaller than names do. The tree is centred when there's room to spare.
+const TREE_SMALLEST = 0.6;
+// Icon trees fill the width on any screen, as long as the smallest icon stays at least this big to tap. A tree
+// that would go smaller (a wide one on a phone) stays at this size and only its row scrolls sideways.
+const ICON_SMALLEST_PX = 18;
+// An icon tree also grows to fill a wide screen, up to where the icons (80 px art) would start to blur.
+const ICON_TREE_LARGEST = 1.8;
+
+// Icon trees keep the same gap to the side walls whichever class you look at, measured from the outermost talent.
+const ICON_TREE_EDGE = 0.04; // of the box width on each side: what Arbitrator and Hive Scum get on a 1920 px screen
+
+function fitTree() {
+  const tree = find(".talent-tree");
+  const inner = tree?.firstElementChild;
+  if (!inner?.style) return;
+  const width = inner.offsetWidth;
+  const height = inner.offsetHeight;
+  const icons = tree.classList.contains("with-icons");
+  let smallest = TREE_SMALLEST;
+  const largest = icons ? ICON_TREE_LARGEST : 1;
+  // How far the talents themselves reach, left to right, before scaling.
+  let left = 0;
+  let right = width;
+  if (icons) {
+    const spots = [...inner.querySelectorAll(".node, .node-bug")];
+    left = Math.min(...spots.map(spot => spot.offsetLeft));
+    right = Math.max(...spots.map(spot => spot.offsetLeft + spot.offsetWidth));
+    const smallestIcon = Math.min(...[...inner.querySelectorAll(".node")].map(node => node.offsetWidth));
+    smallest = ICON_SMALLEST_PX / smallestIcon;
+  }
+  const room = tree.clientWidth - (icons ? 2 * ICON_TREE_EDGE * tree.clientWidth : 0);
+  const scale = Math.max(smallest, Math.min(largest, room / (right - left)));
+  inner.style.transform = `scale(${scale})`;
+  inner.style.transformOrigin = "0 0";
+  inner.style.marginBottom = `${height * scale - height}px`;
+  inner.style.marginRight = `${width * scale - width}px`;
+  // Centre the talents, not the empty padding around them.
+  const centred = (tree.clientWidth - (right - left) * scale) / 2 - left * scale;
+  inner.style.marginLeft = `${Math.max(icons ? -left * scale : 0, centred)}px`;
+  // A tree too wide for the screen scrolls sideways: start in the middle (where Start is), and keep your place
+  // when taking a talent redraws it.
+  const key = `${build.cls}/${view.tab}`;
+  if (tree.scrollWidth > tree.clientWidth) tree.scrollLeft = treeScroll[key] ?? (tree.scrollWidth - tree.clientWidth) / 2;
+  tree.onscroll = () => (treeScroll[key] = tree.scrollLeft);
+}
+const treeScroll = {};
+
+let packQueued = false;
+globalThis.addEventListener?.("resize", () => {
+  if (packQueued) return;
+  packQueued = true;
+  requestAnimationFrame(() => {
+    packQueued = false;
+    packCards();
+    fitTree();
+  });
+});
+
 function header() {
   const classes = CLASS_IDS.map(id => [id, GAME.classes[id].name]);
   const difficulties = DIFFICULTIES.map(difficulty => [difficulty.id, difficulty.n]);
-  const readyMade = Object.keys(READY_MADE).map(name => ["p:" + name, name]);
   const saved = Object.keys(savedBuilds.read()).map(name => ["s:" + name, name]);
-  const buildMenu = `${option("", "Load a build", "")}
-    <optgroup label="Ready-made">${optionList(readyMade)}</optgroup>
-    <optgroup label="Yours">${optionList(saved)}</optgroup>`;
+  // "Load a build" is only the box's label: hidden, so the open list shows just your saved builds.
+  const buildMenu = `<option value="" selected disabled hidden>Load a build</option>${optionList(saved)}`;
 
   // A mode's tab is greyed out on difficulties it doesn't have, and says why.
   const tabButton = (id, page) => {
@@ -224,8 +308,7 @@ function changeClass(classId) {
 
 function loadFromMenu(choice) {
   const name = choice.slice(2);
-  if (choice.startsWith("p:")) loadReadyMade(name);
-  else if (choice) loadBuild(savedBuilds.read()[name]);
+  if (choice.startsWith("s:")) loadBuild(savedBuilds.read()[name]);
 }
 
 function changeWeapon(hand, id) {
@@ -369,7 +452,6 @@ const REDRAW_ACTIONS = {
 const OTHER_ACTIONS = { save: saveBuild, delete: deleteBuild, copy: copyCode, paste: pasteCode };
 
 function clickTalent(nodeId, isStimm) {
-  clearTimeout(restTimer);
   const tree = treeFor(isStimm);
   const node = tree.nodes.find(option => option.id === nodeId);
   build[isStimm ? "stim" : "tal"] = toggleTalent(tree, takenIn(isStimm), node);
@@ -396,7 +478,68 @@ function showScoreBuild(score) {
   cell.append(details);
 }
 
+/* ---- Pop-ups for tip(): hover, tap or Tab to the word or "!" ---- */
+
+let tipPop = null; // the one floating box, outside #main so a redraw doesn't wipe it
+let tipHost = null;
+let tipPinned = false; // opened by a click or tap: stays until you click somewhere else
+let tipHideTimer;
+const TIP_HIDE_MS = 250; // time to move the mouse from the word into the box, to click its link
+
+function showTip(host, pin) {
+  clearTimeout(tipHideTimer);
+  if (!tipPop) {
+    tipPop = document.createElement("div");
+    tipPop.className = "tip-pop";
+    document.body.append(tipPop);
+  }
+  tipHost = host;
+  tipPinned = pin;
+  tipPop.innerHTML = find(".tip-text", host).innerHTML;
+  tipPop.hidden = false;
+  const word = host.getBoundingClientRect();
+  const box = tipPop.getBoundingClientRect();
+  const left = Math.max(8, Math.min(word.left, innerWidth - box.width - 8));
+  const fitsBelow = word.bottom + 6 + box.height <= innerHeight - 8;
+  tipPop.style.left = left + "px";
+  tipPop.style.top = (fitsBelow ? word.bottom + 6 : Math.max(8, word.top - box.height - 6)) + "px";
+}
+
+function hideTip() {
+  clearTimeout(tipHideTimer);
+  if (tipPop) tipPop.hidden = true;
+  tipHost = null;
+  tipPinned = false;
+}
+
+document.addEventListener("mouseover", ({ target }) => {
+  const host = target.closest?.(".tip");
+  if (host && host !== tipHost) showTip(host, false);
+  else if (host || target.closest?.(".tip-pop")) clearTimeout(tipHideTimer);
+  else if (tipHost && !tipPinned) tipHideTimer = setTimeout(hideTip, TIP_HIDE_MS);
+});
+document.addEventListener("focusin", ({ target }) => {
+  const host = target.closest?.(".tip");
+  if (host && host !== tipHost) showTip(host, false);
+});
+document.addEventListener("keydown", ({ key }) => key === "Escape" && hideTip());
+globalThis.addEventListener?.("scroll", () => tipPinned || hideTip(), true);
+
+// A tap on a word opens its box, a second tap closes it. A heading that sorts still sorts, and shows its box too.
+function clickTip(target) {
+  const host = target.closest(".tip");
+  if (!host) {
+    if (!target.closest(".tip-pop")) hideTip();
+    return false;
+  }
+  if (target.closest("button")) showTip(host, false);
+  else if (host === tipHost && tipPinned) hideTip();
+  else showTip(host, true);
+  return !target.closest("button");
+}
+
 document.addEventListener("click", ({ target }) => {
+  if (clickTip(target)) return;
   const score = target.closest("td .score");
   if (score?.title) showScoreBuild(score);
   const button = target.closest("button");
@@ -428,24 +571,58 @@ document.addEventListener("click", ({ target }) => {
   }
 });
 
-const showNode = node => showTalentDetails(node.dataset.node, node.dataset.stimm === "1");
+// Talent text pops up beside the pointer and follows it while you stay on the talent, like a game tooltip.
+const POP_GAP = 16;
+
+function placePop(x, y) {
+  const pop = find("#talent-details");
+  if (!pop) return;
+  const { offsetWidth: width, offsetHeight: height } = pop;
+  const left = x + POP_GAP + width > innerWidth ? Math.max(4, x - POP_GAP - width) : x + POP_GAP;
+  const top = y + POP_GAP + height > innerHeight ? Math.max(4, y - POP_GAP - height) : y + POP_GAP;
+  pop.style.left = `${left}px`;
+  pop.style.top = `${top}px`;
+}
+
+function showNode(node, x, y) {
+  showTalentDetails(node.dataset.node, node.dataset.stimm === "1");
+  find("#talent-details")?.classList.add("show");
+  if (x === undefined) {
+    const box = node.getBoundingClientRect();
+    [x, y] = [box.right, box.top];
+  }
+  placePop(x, y);
+}
+const hidePop = () => find("#talent-details")?.classList.remove("show");
 
 document.addEventListener("focusin", ({ target }) => {
   const node = target.closest?.(".node");
   if (node) showNode(node);
 });
+document.addEventListener("focusout", ({ target }) => {
+  if (target.closest?.(".node")) hidePop();
+});
 
-// A marked talent has a link in the box above the tree. Passing over other talents on the way to it mustn't
-// change the box, so then you have to rest on one for a moment.
-const REST_MS = 400;
-let restTimer;
-
-document.addEventListener("mouseover", ({ target }) => {
-  clearTimeout(restTimer);
+let poppedNode;
+document.addEventListener("mousemove", ({ target, clientX, clientY }) => {
   const node = target.closest?.(".node");
-  if (!node) return;
-  if (find("#talent-details .bug-tag")) restTimer = setTimeout(showNode, REST_MS, node);
-  else showNode(node);
+  if (!node) {
+    if (poppedNode) hidePop();
+    poppedNode = null;
+    return;
+  }
+  if (node !== poppedNode) showNode(node, clientX, clientY);
+  else placePop(clientX, clientY);
+  poppedNode = node;
+});
+// A tap on a phone: show it where the finger was, and hide it on the next tap outside a talent.
+document.addEventListener("pointerdown", ({ target, clientX, clientY, pointerType }) => {
+  if (pointerType === "mouse" || target.closest?.(".node-bug")) return;
+  const node = target.closest?.(".node");
+  if (node) {
+    poppedNode = node;
+    setTimeout(() => find(`.node[data-node="${CSS.escape(node.dataset.node)}"]`) && showNode(find(`.node[data-node="${CSS.escape(node.dataset.node)}"]`), clientX, clientY), 0);
+  } else hidePop();
 });
 
 /* ---- Start ---- */

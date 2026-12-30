@@ -51,13 +51,60 @@ function sweptDamage(hits, perHit, enemyHealth) {
   return (hits / hitsPerEnemy) * enemyHealth;
 }
 
+/* ---- Special charges (the Mechanicus Power Sword) ---- */
+
+// Its special swings each spend a charge as they start, and every charge you still hold adds strength to every hit
+// (melee_power_bonus_scaled_on_special_charges). Charges come back one every few seconds, but only once a few seconds
+// have passed since the last one was spent (weapon_special_cooldown_charges.lua).
+const spendsCharge = (weapon, swing) => !!weapon.charges && !!weapon.acts[swing.action]?.spends;
+
+function withChargesHeld(weapon, stats, held) {
+  const perCharge = (weapon.own || []).find(effect => effect.perCharge);
+  if (!perCharge) return stats;
+  const more = { ...stats };
+  addBuff(more, perCharge, Math.min(held, perCharge.m));
+  return more;
+}
+
+// Charges that come back in this many seconds after the last one was spent.
+function chargesBack(weapon, seconds) {
+  const { wait, every } = weapon.charges;
+  return seconds < wait + every ? 0 : Math.floor((seconds - wait - every) / every + 1e-9) + 1;
+}
+
+// Marks how many charges you hold at each hit. A combo that repeats forever has to get back what it spends before it
+// spends it again, or it's only good for a burst (runsOut), starting from full.
+function withCharges(weapon, attack) {
+  const { charges } = weapon;
+  if (!charges || !attack.swings?.length) return attack;
+  const loop = attack.swings;
+  const starts = [];
+  let time = 0;
+  for (const swing of loop) {
+    if (spendsCharge(weapon, swing)) starts.push(time);
+    time += swing.time || 0;
+  }
+  const used = starts.length * charges.use;
+  const runsOut = used > 0 && chargesBack(weapon, time - (starts.at(-1) - starts[0])) < used;
+  let held = charges.most;
+  const count = swing => {
+    if (spendsCharge(weapon, swing)) held = Math.max(0, held - charges.use);
+    return { ...swing, charges: held };
+  };
+  const opener = attack.opener && count(attack.opener);
+  const leadIn = (attack.leadIn || []).map(count);
+  if (!runsOut) held = charges.most;
+  const swings = loop.map(count);
+  return { ...attack, ...(opener && { opener }), leadIn, swings, ...(runsOut && { runsOut }) };
+}
+
 const attackCache = new WeakMap();
 
 // Every attack a weapon has. Each one is a list of swings: { action, profile, time, critChance }.
 function attacksOf(weapon) {
   if (!attackCache.has(weapon)) {
     const combos = weapon.slot === "melee" ? meleeCombos(weapon) : [];
-    attackCache.set(weapon, [...combos, ...singleAttacks(weapon)]);
+    attackCache.set(weapon, [...combos, ...singleAttacks(weapon)].map(attack => withCharges(weapon, attack)));
   }
   return attackCache.get(weapon);
 }
@@ -513,8 +560,37 @@ function hordeBlast(weapon, swing, stats, armour, hit, crowd, most, cleave, perE
   return inClose * near + (everyone - inClose) * edge;
 }
 
+// While the combo search compares hundreds of bare combos made of the same few swings against one enemy, everything
+// but the swing stays the same, so each swing's damage is worked out once (see bestMixes).
+let swingMemo = null;
+const objectIds = new WeakMap();
+let nextObjectId = 1;
+const objectId = object => {
+  if (!object || typeof object !== "object") return "";
+  if (!objectIds.has(object)) objectIds.set(object, nextObjectId++);
+  return objectIds.get(object);
+};
+
+const hitKeys = new WeakMap();
+const hitKey = hit => {
+  if (!hitKeys.has(hit)) hitKeys.set(hit, JSON.stringify(hit));
+  return hitKeys.get(hit);
+};
+
 // Damage from one swing or shot, and any time spent sawing. Attack speed doesn't change how long sawing takes.
 function swingResult(weapon, attack, swing, stats, armour, hit = {}, crowd = 1, enemyMass = 1) {
+  if (!swingMemo) return workOutSwing(weapon, attack, swing, stats, armour, hit, crowd, enemyMass);
+  const parts = [swing.profile, swing.stop, swing.blast, swing.killBlast, swing.exitBlast, swing.saw?.tick, swing.sparks];
+  const key = [
+    swing.action, ...parts.map(objectId), swing.critChance, swing.hits, swing.isThrown, swing.charges,
+    attack.kind, attack.ranged, attack.explosion, armour, crowd, enemyMass, hitKey(hit),
+  ].join("|");
+  if (!swingMemo.has(key)) swingMemo.set(key, workOutSwing(weapon, attack, swing, stats, armour, hit, crowd, enemyMass));
+  return swingMemo.get(key);
+}
+
+function workOutSwing(weapon, attack, swing, stats, armour, hit = {}, crowd = 1, enemyMass = 1) {
+  if (swing.charges && weapon.charges) stats = withChargesHeld(weapon, stats, swing.charges);
   ({ hit, armour } = aimedHit(weapon, swing.action, hit, armour));
   const { profile, critChance: attackCrit, hits = 1, sparks } = swing;
   const { lightning } = weapon.acts[swing.action];

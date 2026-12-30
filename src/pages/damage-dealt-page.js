@@ -93,13 +93,11 @@ function damageDealtPage() {
       )}</label>
     </div>
     ${enemyBugNotes([view.enemy], "dealt")}
-    ${abilityCard()}
-    ${enemyStateCard()}
+    <div class="grid pair">${abilityCard()}${enemyStateCard()}</div>
     <p class="headline">${escapeHtml(enemy.n)}: <b>${whole(target.health)}</b> health on
       ${escapeHtml(currentDifficulty().n)}, hitting <b>${ARMOUR_NAMES[target.armour]}</b>.</p>
     ${results}
-    ${grenadeCard(target)}
-    ${ticksCard(target)}
+    <div class="grid pair">${grenadeCard(target)}${ticksCard(target)}</div>
     ${
       weapons.length
         ? note(`Weapons are figured with your dump stat at 60% and the rest at 80%. If you haven't picked one, all five count
@@ -197,7 +195,7 @@ function enemyStateCard() {
       ${canBeShrineBoss(enemy) ? viewSwitch("shrineBoss", "Shrine boss (+50% health, shrugs off huge hits)") : ""}
     </div>
     ${markSwitches(enemy)}
-    <div class="bar"><label>Brittleness
+    <div class="bar"><label>${term("Brittleness")}
       <input type="range" min="0" max="100" step="2.5" value="${view.brittleness}" data-brittleness="1"> <b>${percent(view.brittleness / 100)}</b>
     </label></div>
     ${note(`Faded ones change nothing with your current build. Brittleness is what's on it from teammates, on top of any you
