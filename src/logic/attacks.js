@@ -133,6 +133,7 @@ function meleeCombos(weapon) {
       swings: withProfile(kind, loop),
     });
     combos.push({ label, input, isCombo: true, ...bothParts("hit", plain) });
+    if (NO_SPECIAL_COMBOS.has(weapon.id)) continue;
     const hasOwnInputs = !!weapon.acts.action_wield?.c.start_attack_special;
     const { leadIn, swings } = weapon.oneSwing
       ? repoweredSwings(weapon, input.replace("_attack", ""))
@@ -537,7 +538,11 @@ const BLAST_SIZES = {
 };
 // How packed a horde is, in enemies a square metre. A guess: about a body's width apart.
 const HORDE_DENSITY = 0.5;
-const enemiesWithin = (radius, crowd) => Math.min(crowd, 1 + Math.round(HORDE_DENSITY * Math.PI * radius * radius));
+// The most one blast can catch, melee or ranged: a guess like the horde sizes (peak.js HORDE_SIZE). A gun's horde is a
+// line of about 36 for shots that go through, but a blast only reaches the packed bunch around where it goes off.
+const BLAST_CROWD = 12;
+const enemiesWithin = (radius, crowd) =>
+  Math.min(crowd, BLAST_CROWD, 1 + Math.round(HORDE_DENSITY * Math.PI * radius * radius));
 
 // One shot into a horde sets off one explosion: where it stops, where it kills, or, for a shot that goes all the way
 // through (plasma), where it comes out. Full damage inside the close radius, falling off to the edge.
@@ -595,7 +600,7 @@ function workOutSwing(weapon, attack, swing, stats, armour, hit = {}, crowd = 1,
   const { profile, critChance: attackCrit, hits = 1, sparks } = swing;
   const { lightning } = weapon.acts[swing.action];
   const cleave = enemiesHit(profile, stats, enemyMass, weapon);
-  let targets = isBlast(attack.kind) ? crowd : Math.min(crowd, cleave);
+  let targets = isBlast(attack.kind) ? Math.min(crowd, BLAST_CROWD) : Math.min(crowd, cleave);
   if (lightning) targets = Math.min(crowd, 1 + lightning.jumps);
   const chance = critChance(stats, weapon, attackCrit);
   const crit = attackCrit === NEVER_CRITS ? 0 : (hit.critShare ?? (attack.kind === "beam" ? beamCritShare(chance) : chance));
@@ -627,7 +632,7 @@ function workOutSwing(weapon, attack, swing, stats, armour, hit = {}, crowd = 1,
     const blastHit = { ...hit, attackType: undefined, ranged: false, explosion: true, weakspot: false, crit: false };
     const blast = hitDamage(swing.blast, 1, armour, stats, { ...blastHit, hitzone: hit.blastHitzone ?? 1 });
     // A maul's blast hits everyone around the first enemy.
-    damage += Math.min(blast, most) * (swing.blast.l === POWER_BLAST ? crowd : 1);
+    damage += Math.min(blast, most) * (swing.blast.l === POWER_BLAST ? Math.min(crowd, BLAST_CROWD) : 1);
   }
   if (attack.kind === "beam" && crowd > 1 && hit.enemyHealth) return { damage: sweptDamage(hits, damage / hits, most), sawing: 0 };
   damage = Math.min(damage, crowd * most) + sparkDamage;

@@ -140,8 +140,6 @@ const EXPEDITION_MODIFIERS = [
   { id: "vortex", muts: ["mutator_exp_dummy_sand_vortex"] },
 ];
 
-const expeditionModifier = id => EXPEDITION_MODIFIERS.find(modifier => modifier.id === id);
-
 /* ---- Enemy attacks that only come with a modifier ---- */
 
 // An attack with "md" belongs to an Expedition modifier and only shows while it's picked.

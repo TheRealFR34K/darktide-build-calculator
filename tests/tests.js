@@ -30,6 +30,7 @@ function runTests(damageCases, { skipKnownNumbers = false } = {}) {
   testAgainstCogmaxxing(check);
   testTreeLayout(check);
   testAbility(check);
+  testAbilityBox(check);
   testNoDoubles(check);
   if (!skipKnownNumbers) testTalentTexts(check);
   testLoadout(check);
@@ -564,6 +565,26 @@ function testTreeLayout(check) {
 // Weapons with two modes have to keep them apart, and scores have to use the best build.
 function testPeaks(check) {
   useBuild("veteran", { diff: DIFFICULTIES.at(-1).id });
+  // One-enemy scores are on the toughest every-mission special or elite whose head (torso, for body shots) is that
+  // armour, by Havoc 40 health (FR34K, Dec 30 2026). Ties are fine: the Pox Hound and the Poxburster both have 2,100.
+  const everyday = GAME.breeds.filter(
+    enemy => !GAME.bosses.includes(enemy.id) && !enemy.tg.includes("mutator") && !SITUATIONAL.includes(enemy.id) &&
+      (enemy.tg.includes("elite") || enemy.tg.includes("special")),
+  );
+  const health = enemy => onDifficulty(SCORED_ON, () => enemyHealth(enemy));
+  for (const [shots, zoneOf] of [["heads", headArmourOf], ["bodies", torsoArmourOf]]) {
+    for (const name of SINGLE_NAMES) {
+      const target = enemiesById[SCORE_TARGETS[shots][name]];
+      const armour = zoneOf(target);
+      const most = Math.max(...everyday.filter(enemy => zoneOf(enemy) === armour).map(health));
+      check(ARMOUR_IDS[armour] && everyday.includes(target) && health(target) === most && armour === { Unarmoured: UNARMOURED, Infested: INFESTED, Flak: FLAK, Maniac: MANIAC, Carapace: CARAPACE, Unyielding: UNYIELDING }[name],
+        `Scores: ${shots} ${name} is scored on ${target.id}, which isn't the toughest with that armour`);
+    }
+  }
+  // Every horde enemy is in a body-shot horde too, exactly once.
+  const inBodies = HORDE_NAMES.flatMap(name => Object.keys(hordeMix(name, "bodies")));
+  const inHeads = HORDE_NAMES.flatMap(name => Object.keys(hordeMix(name, "heads")));
+  check(inBodies.length === inHeads.length && inHeads.every(id => inBodies.includes(id)), "Scores: a horde enemy went missing with body shots");
   const comboOf = (id, label) => attacksOf(baseWeapons[id]).find(attack => attack.label === label);
   const usesSpecials = combo => combo.swings.every(swing => /special/.test(swing.action));
   for (const id of ["combatsword_p4_m1", "transonic_sword_transonic_knife_p1_m1", "crowbar_p1_m1"]) {
@@ -573,7 +594,7 @@ function testPeaks(check) {
 
   for (const slot of ["melee", "ranged"]) {
     const ratings = Object.values(weaponRatings(slot));
-    for (const name of RATING_NAMES) {
+    for (const name of [...RATING_NAMES, ...SCORE_NAMES.map(bodyName)]) {
       const scores = ratings.map(rating => rating.score[name]);
       // Fixed bands: nothing has to reach 10 (Flak is a mix, so only a weapon best at every part would), but the top
       // of every column should still be up near it, and nothing goes outside 1 to 10.
@@ -585,7 +606,8 @@ function testPeaks(check) {
     Object.assign(view, { slot, search: "" });
     const ratings = weaponRatings(slot);
     const headings = [...cheatSheetPage().matchAll(/data-sort="(.*?)"/g)].map(match => match[1]);
-    check(headings.length === RATING_NAMES.length + 3, `Sorting: ${slot} has ${headings.length} headings to click`);
+    // The scores, then Dodges and Stamina (or Clip / reserve). The two Carapace burst columns went (Dec 30 2026).
+    check(headings.length === RATING_NAMES.length + 2, `Sorting: ${slot} has ${headings.length} headings to click`);
     for (const sort of headings) {
       for (const worstFirst of [false, true]) {
         Object.assign(view, { sort, worstFirst });
@@ -596,12 +618,20 @@ function testPeaks(check) {
       }
     }
   }
-  Object.assign(view, { slot: "melee", search: "", sort: "Infested", worstFirst: false });
+  // The body-shot switch sorts by the body scores, and flipping it doesn't change the saved scores.
+  for (const slot of ["melee", "ranged"]) {
+    const ratings = weaponRatings(slot);
+    Object.assign(view, { slot, search: "", sort: "F", worstFirst: false, bodyShots: true });
+    const shown = [...cheatSheetPage().matchAll(/data-weapon="(.*?)"/g)].map(match => ratings[match[1]].score["body:F"]);
+    check(shown.every((value, i) => !i || value <= shown[i - 1]), `Body shots: ${slot} doesn't sort by the body scores`);
+    view.bodyShots = false;
+  }
+  Object.assign(view, { slot: "melee", search: "", sort: "I", worstFirst: false });
   useBuild("veteran", { diff: DIFFICULTIES.at(-1).id });
   // The cheat sheet scores bare weapons now, so ask the blessing search itself.
   const weapon = baseWeapons.combataxe_p2_m1;
   const main = attacksOf(weapon).filter(attack => isMainAttack(weapon, attack));
-  const infested = rivals().find(rival => rival.name === "Infested");
+  const infested = rivals().find(rival => rival.name === "I");
   const blessings = onDifficulty(SCORED_ON, () => bestBuildAgainst(weapon, main, infested, false)).blessings.map(blessing => blessing.name);
   check(blessings.includes("Brutal Momentum"), `Scores: a Tactical Axe for hordes picked ${blessings}`);
 }
@@ -609,8 +639,9 @@ function testPeaks(check) {
 // Bonuses only count for as much of the time as they'd really be running.
 function testUptime(check) {
   useBuild("veteran", { diff: DIFFICULTIES.at(-1).id });
-  const [horde, , flak] = rivals();
-  const boss = rivals().at(-1);
+  const horde = rivals().find(rival => rival.name === "I");
+  const flak = rivals().find(rival => rival.name === "Flak");
+  const boss = rivals().find(rival => rival.name === "Unyielding");
   for (const weapon of Object.values(baseWeapons)) {
     const attack = attacksOf(weapon)[0];
     if (!attack) continue;
@@ -749,7 +780,7 @@ function testCombosWithBlocksAndPushes(check) {
   check(pushesKeepUp(sword, loopOf(2.5)), "A push every 2.5 s should keep up");
   check(!pushesKeepUp(sword, loopOf(2)), "A push every 2 s shouldn't keep up");
   // Keet's site finds Heavy 1, special on, block for this sword against hordes. So should we.
-  const horde = rivals().find(rival => rival.name === "Infested");
+  const horde = rivals().find(rival => rival.name === "I");
   const best = bestMixes(sword, horde).find(mix => mix.label === "Heavy, special, block");
   check(best, "Achlys Mk VI: no Heavy, special, block combo");
   // A block lets the whole damage window play out, then is held as long as the game wants before letting go.
@@ -804,26 +835,73 @@ function testLeadIns(check) {
   }
   testCombosWithBlocksAndPushes(check);
 
-  // Ignoring the meta only hides Duelling Swords and the Meltagun: it changes nobody's score.
-  for (const slot of ["melee", "ranged"]) {
-    useBuild("veteran", { diff: DIFFICULTIES.at(-1).id });
-    const scoresShown = () => [...cheatSheetPage().matchAll(/data-weapon="(.*?)"/g)].length && JSON.stringify(Object.values(weaponRatings(slot)).map(rating => rating.score));
-    Object.assign(view, { slot, search: "", ignoreMeta: false });
-    const withMeta = scoresShown();
-    view.ignoreMeta = true;
-    check(scoresShown() === withMeta, `Ignoring the meta changed ${slot} scores`);
-    view.ignoreMeta = false;
-    const metaShown = () =>
-      [...cheatSheetPage().matchAll(/data-weapon="(.*?)"/g)].filter(match => isMeta(baseWeapons[match[1]])).length;
-    weaponRatings(slot);
-    Object.assign(view, { slot, search: "", ignoreMeta: true });
-    check(metaShown() === 0, `Ignoring the meta still shows it in ${slot}`);
-    view.ignoreMeta = false;
-    check(metaShown() > 0, `The ${slot} meta doesn't come back`);
+  // Sprint attacks open a fight once and never come back mid-combo (action_melee_start_sprint is only reached by sprinting).
+  useBuild("zealot", { diff: DIFFICULTIES.at(-1).id });
+  {
+    const relicBlade = baseWeapons.powersword_2h_p1_m1;
+    const allMixes = mixesOf(relicBlade).flatMap(start => start.mixes);
+    const stabFirst = allMixes.filter(mix => mix.leadIn[0]?.action === "action_sprint_heavy_stab");
+    check(stabFirst.length > 0 && stabFirst.every(mix => /^(Special on: )?Sprint heavy, then /i.test(mix.label)),
+      "The Relic Blade's sprint heavy stab isn't tried as an opener");
+    const single = rivals("melee", ["heads"]).find(rival => rival.crowd === 1);
+    const mainOf = weapon => attacksOf(weapon).filter(attack => isMainAttack(weapon, attack));
+    check(everyAttack(relicBlade, mainOf(relicBlade), single).some(attack => /Sprint heavy/i.test(attack.label)),
+      "The Relic Blade's sprint heavy stab never reaches the combo search");
+    for (const weapon of Object.values(baseWeapons).filter(weapon => weapon.slot === "melee")) {
+      // Only attacks that nothing but the sprint windup leads to. The Blaze Force Greatsword's "sprint" attacks are also
+      // what its wield windup does after a block, so those can come mid-combo.
+      const fromSprint = Object.values(weapon.acts.action_melee_start_sprint?.c || {}).map(([name]) => name);
+      const elsewhere = Object.entries(weapon.acts)
+        .filter(([name, action]) => name !== "action_melee_start_sprint" && action.k === "windup")
+        .flatMap(([, action]) => Object.values(action.c).map(([name]) => name));
+      const sprintOnly = new Set(fromSprint.filter(name => weapon.acts[name]?.k === "sweep" && !elsewhere.includes(name)));
+      const isSprint = swing => sprintOnly.has(swing.action);
+      const midChain = mixesOf(weapon).flatMap(start => start.mixes)
+        .find(mix => mix.swings.some(isSprint) || mix.leadIn.slice(1).some(isSprint));
+      check(!midChain, `${weaponName(weapon)}: ${midChain?.label} uses a sprint attack mid-combo`);
+    }
+    const horde = rivals("melee", ["heads"]).find(rival => rival.crowd > 1);
+    check(!everyAttack(relicBlade, mainOf(relicBlade), horde).some(attack => /sprint/i.test(attack.label)),
+      "A sprint opener counts in a horde, where every swing after the first would need a new sprint");
+    // The Blaze Force Greatsword's special needs kills banked first and lasts 3 s, so no combo uses it.
+    useBuild("psyker", { diff: DIFFICULTIES.at(-1).id });
+    for (const id of ["forcesword_2h_p1_m1", "forcesword_2h_p1_m2"]) {
+      const blaze = baseWeapons[id];
+      for (const rival of rivals("melee", ["heads", "bodies"])) {
+        const special = everyAttack(blaze, mainOf(blaze), rival).find(attack =>
+          /special|powered/i.test(attack.label) || [...(attack.leadIn || []), ...(attack.swings || [])].some(swing => swing.isPowered));
+        check(!special, `${weaponName(blaze)} uses its special in ${special?.label} against ${rival.name}`);
+      }
+    }
+    // The Build page's "charged" box: one powered opening swing. It can only raise a Greatsword's With build scores,
+    // unticked changes nothing, and no other weapon shows the box.
+    for (const id of ["forcesword_2h_p1_m1", "forcesword_2h_p1_m2"]) {
+      useBuild("psyker", { diff: DIFFICULTIES.at(-1).id });
+      build.m.id = id;
+      applyDumpStats();
+      const scoresWith = charged => {
+        view.greatswordCharged = charged;
+        const score = onDifficulty(SCORED_ON, () => buildScores("m"));
+        return { score, attacks: lastBuildRating.m.attacks };
+      };
+      const plain = scoresWith(false);
+      const charged = scoresWith(true);
+      const again = scoresWith(false);
+      check(JSON.stringify(again) === JSON.stringify(plain), `${weaponName(baseWeapons[id])}: unticking "charged" doesn't bring the old scores back`);
+      const lower = SCORE_NAMES.filter(name => charged.score[name] < plain.score[name]);
+      check(!lower.length, `${weaponName(baseWeapons[id])}: "charged" lowers ${lower.join(", ")}`);
+      check(Object.values(charged.attacks).some(label => /^Powered/.test(label)), `${weaponName(baseWeapons[id])}: "charged" never opens with the powered swing`);
+      check(weaponPicker("m").includes('data-toggle="greatswordCharged"'), `${weaponName(baseWeapons[id])}: no "charged" box`);
+    }
+    view.greatswordCharged = false;
     useBuild("zealot", { diff: DIFFICULTIES.at(-1).id });
+    build.m.id = relicBlade.id;
+    applyDumpStats();
+    check(!weaponPicker("m").includes("greatswordCharged"), "The Relic Blade shows the Greatsword's \"charged\" box");
   }
 
   // A starred weapon goes to the top, even when the search doesn't match it.
+  useBuild("zealot", { diff: DIFFICULTIES.at(-1).id }); // the Relic Blade is a Zealot weapon
   const before = favouriteWeapons.read();
   favouriteWeapons.list = [relic.id];
   Object.assign(view, { slot: "melee", search: "thunder hammer" });
@@ -834,7 +912,9 @@ function testLeadIns(check) {
 
   const flak = rivals().find(rival => rival.name === "Flak");
   const chops = damageWith(relic, heavy, flak, []);
-  check(chops > damageWith(relic, { ...heavy, leadIn: [] }, flak, []), "Relic Blade's chops don't help against Flak");
+  // The opening chops count. Since every aimed hit lands on the head (Dec 30 2026), the chops, which get no headshot
+  // bonus, now do less than starting on the repeating swings would: they used to win only because 40% of hits were bodies.
+  check(Math.abs(chops - damageWith(relic, { ...heavy, leadIn: [] }, flak, [])) > 1, "Relic Blade's opening chops aren't counted against Flak");
 }
 
 // A powered Thunder Hammer hits much harder on enemies that stop the swing, and tough enemies are what it's for.
@@ -850,7 +930,8 @@ function testThunderHammers(check) {
     check(damageTo(["monster"]) > damageTo(["horde"]), `Thunder Hammer: ${id} doesn't hit bosses harder`);
 
     const { score } = weaponRatings("melee")[id];
-    check(score.Unyielding > score.Infested, `Thunder Hammer: ${id} scores better on hordes than bosses`);
+    // I is the Infested horde now; the Infested column is one Pox Hound, which takes triple melee damage.
+    check(score.Unyielding > score.I, `Thunder Hammer: ${id} scores better on hordes than bosses`);
   }
 
   // Nothing that lands after the opening is over can count.
@@ -900,7 +981,7 @@ function testAlternateModes(check, isClose) {
 // Weapons that burn, poison, blow up or throw things.
 function testSpecialEffects(check) {
   useBuild("broker", { diff: DIFFICULTIES.at(-1).id });
-  const [horde, , flak, , carapace] = rivals();
+  const [horde, flak, carapace] = ["U", "Flak", "Carapace"].map(name => rivals().find(rival => rival.name === name));
   const shivs = baseWeapons.dual_shivs_p1_m1;
   const combo = attacksOf(shivs).find(attack => attack.label === "Heavy combo");
   const thrown = openWithThrow(shivs, combo, flak);
@@ -908,8 +989,12 @@ function testSpecialEffects(check) {
   check(throwAt(FLAK) > 0, "Shivs: the throw does nothing to Flak");
   // Only its crits get through Carapace at all.
   check(throwAt(CARAPACE) < throwAt(FLAK) / 5, `Shivs: the throw does ${throwAt(CARAPACE)} to Carapace`);
-  const againstCarapace = bestBuildAgainst(shivs, [combo], carapace).attack.label;
-  check(!againstCarapace.startsWith("Throw"), `Shivs: picked "${againstCarapace}" against Carapace`);
+  // This used to ask about Carapace, but the old rivals() order made it the Scab horde. Against the real Crusher the
+  // throw does win: its own hit is tiny (above), but its poison (4 stacks, 2 more on the head) ignores armour. In a
+  // horde a throw only counts once, so it must never be picked there.
+  const againstHorde = bestBuildAgainst(shivs, [combo], horde).attack.label;
+  check(!againstHorde.startsWith("Throw"), `Shivs: picked "${againstHorde}" against a horde`);
+  check(damageWith(shivs, thrown, carapace, []) > damageWith(shivs, combo, carapace, []), "Shivs: the throw's poison isn't counted against a Crusher");
 
   // Only the pistol that blows enemies up gets a death blast. The other one's gas does no damage.
   const [explosive, gas] = [baseWeapons.needlepistol_p1_m1, baseWeapons.needlepistol_p1_m2];
@@ -1643,16 +1728,13 @@ function testBuildScores(check) {
       check(isCloseTo(bandScore(slot, name, speed(top)), 10) && isCloseTo(bandScore(slot, name, speed(bottom)), 1), `Scores: ${slot} ${name} band is off`);
     }
   }
-  // Flak: every part on its 10 makes a 10, and a Vanguard shield nobody can break pulls it down.
-  const health = name => scoreTargetHealth(name);
-  const perfect = Object.fromEntries(
-    Object.entries(SCORE_BANDS.melee)
-      .filter(([name]) => name !== "Mobility" && name !== "Vanguard")
-      .map(([name, [top]]) => [name, (isTimed(name) ? 1 / top : top) * health(name) * 1.5]),
-  );
-  perfect.Carapace = 1e9;
-  check(scoresFrom("melee", perfect).score.Flak === 10, "Scores: the best at every part of Flak should get 10");
-  check(scoresFrom("melee", { ...perfect, Carapace: 1 }).exact.Flak < 10, "Scores: Vanguard shields should count towards Flak");
+  // Flak is no longer a blend of parts (Dec 30 2026): the F horde and the one-enemy Flak timer are separate scores, so
+  // the old "every part of Flak on its 10" and "Vanguard shields count" checks went. Instead: both shot modes get a score.
+  for (const slot of ["melee", "ranged"]) {
+    const rating = Object.values(weaponRatings(slot))[0];
+    const missing = SCORE_NAMES.flatMap(name => [name, bodyName(name)]).filter(name => !(rating.score[name] >= 1));
+    check(!missing.length, `Scores: ${slot} has no score for ${missing}`);
+  }
   // A score only depends on its own weapon's damage, never on the best weapon, so a meta gun can't move anyone else.
   for (const slot of ["melee", "ranged"]) {
     const changed = Object.entries(weaponRatings(slot)).filter(
@@ -1678,6 +1760,11 @@ function testBuildScores(check) {
 // action_weapon_shout.lua:188), lightning and flames never on a weakspot (chain_lightning.lua:501, flamer_action.lua:30),
 // a force sword's fling always on the head and never a crit (action_damage_target.lua:126-160).
 function testHitPlacement(check) {
+  // The Beast of Nurgle only acts out explosion staggers (bt_minion_conditions.lua:1500-1523, found by Keet).
+  const beast = enemiesById.chaos_beast_of_nurgle;
+  check(ignoresStagger(beast, "heavy") && !ignoresStagger(beast, "explosion"), "Stagger: the Beast should only act out explosions");
+  check(!ignoresStagger(enemiesById.chaos_ogryn_executor, "heavy"), "Stagger: a Crusher should act out a heavy stagger");
+  check(/Beast ignores it/.test(staggerBadge({ worked: true, kind: "heavy", ignored: true })), "Stagger: an ignored Beast stagger isn't marked");
   useBuild("psyker", { diff: DIFFICULTIES.at(-1).id });
   const stats = totalStats(null, true);
   const allCrits = { ...stats, critical_strike_chance: 2 };
@@ -1850,4 +1937,66 @@ function testBuiltInWeaponBonuses(check, isClose) {
       check(isClose(leaked, none), `Built-in bonus: ${id} leaks onto the ${other} weapon (${leaked})`);
     }
   }
+}
+
+// The Build page's ability box. The numbers were read by hand from the game's settings.
+function testAbilityBox(check) {
+  const hits = GAME.abilities;
+  // veteran_combat_ability.lua radius = talent_settings veteran_3 combat_ability.radius (9); shout_target_templates.lua veteran_shout.
+  check(hits.veteran_shout.r === 9, `Voice of Command reach: ${hits.veteran_shout.r}`);
+  check(hits.veteran_shout.forced === "heavy" && hits.veteran_shout.fdur === 2.5, "Voice of Command forces a heavy stagger for 2.5 s");
+  check(hits.veteran_shout.far.pw === hits.veteran_shout.near.pw / 10, "A shout has a tenth of its power at the edge (shout_ability.lua)");
+  // ogryn_taunt_shout.lua RADIUS = 12; ogryn_shout forces a light stagger for 1 s on everyone.
+  check(hits.ogryn_taunt.r === 12 && hits.ogryn_taunt.always === "light" && hits.ogryn_taunt.fdur === 1, "Loyal Protector reach and stagger");
+  // cryptic_damage_profile_templates.lua: chordclaw_main medium_cleave {4, 9}, attack 800; the sticky rip overrides attack to 1500;
+  // chordclaw_horizontal cleave {18.5, 19.5}. At the default power level the middle of each range counts.
+  check(hits.chordclaw.main.t[0].d === 800 && hits.chordclaw.rip.t[0].d === 1500, "Chordclaw strike 800 and rip 1500");
+  check(hits.chordclaw.main.hm === 6.5 && hits.chordclaw.horizontal.hm === 19, "Chordclaw cleave: strike 6.5, Axial Slash 19");
+  check(hits.chordclaw.crit === true, "Chordclaw attacks are guaranteed crits");
+  // zealot_dash_impact and ogryn_charge_impact have no attack power, only impact.
+  const noDamage = part => part.t.every(target => target.d === 0);
+  check(noDamage(hits.zealot_dash.impact) && noDamage(hits.ogryn_charge.impact) && noDamage(hits.adamant_charge.impact), "Dashes and charges do no damage");
+  // talent_settings_dauntless.lua whip.total_distance = ranged_close / 2 = 6.25; the shock reaches 10 m.
+  check(hits.whip.r === 6.25 && hits.whip.shockR === 10, `Neural Whip reach ${hits.whip.r}, shock ${hits.whip.shockR}`);
+  // weapon_buff_templates.lua cryptic_discharge_shock: interval 0.3-0.8, lasts stun_duration_base (2).
+  check(Math.abs(hits.discharge.shock.every - 0.55) < 1e-9 && hits.discharge.shock.dur === 2, "Voltaic shock timing");
+  check(hits.force_field.r === 5 && hits.force_field.dur === 8 && hits.force_field.longer === 12, "Refraction Emitter range and time");
+
+  // With Duty and Honour, the box says +75 golden toughness, the number on the talent.
+  useBuild("veteran");
+  build.tal = ["veteran_combat_ability_stagger_nearby_enemies", "veteran_combat_ability_increase_and_restore_toughness_to_coherency"].map(talentId);
+  const voice = abilityEffects()[0];
+  check(voice.lines.some(([label, text]) => label === "Golden toughness" && text.includes("+75")), "Duty and Honour golden toughness");
+  check(voice.modifiers.length === 1, `Voice of Command modifiers: ${voice.modifiers.length}`);
+  const crusher = voice.tables[0].rows.find(row => row[0] === "Crusher");
+  check(crusher[2].includes("forced"), `Voice of Command on a Crusher at 9 m: ${crusher[2]}`);
+
+  // Axial Slash: the sweep reaches as many Poxwalkers as its cleave allows, never more than the crowd.
+  useBuild("cryptic");
+  build.tal = ["cryptic_chordclaw", "cryptic_chordclaw_horizontal_swipe"].map(talentId);
+  const claw = abilityEffects()[0];
+  const sweep = claw.lines.find(([label]) => label === "Axial Slash in a horde");
+  check(sweep && /reaches \d+ Poxwalkers/.test(sweep[1]), "Axial Slash horde line");
+
+  // Telekine Dome brings its own copy of the shield: the box still describes the shield, now 25 s.
+  useBuild("psyker");
+  build.tal = ["psyker_combat_ability_force_field", "psyker_sphere_shield"].map(talentId);
+  const dome = abilityEffects()[0];
+  check(dome?.id === "psyker_combat_ability_force_field" && dome.lines[0][1].startsWith("25 s"), "Telekine Dome box");
+
+  // Every combat ability of every class gets a box that draws.
+  for (const cls of Object.keys(GAME.classes)) {
+    useBuild(cls);
+    for (const ability of currentClass().abil.filter(option => option.sl === "c" && !option.base)) {
+      // A modifier that brings its own copy of the ability is taken with the ability it changes.
+      build.tal = [ABILITY_UPGRADES[ability.t], ability.t].filter(Boolean).map(talentId);
+      try {
+        const html = abilityBox();
+        check(html.includes("ability-entry"), `No ability box for ${cls} ${ability.t}`);
+      } catch (error) {
+        check(false, `Ability box broke for ${cls} ${ability.t}: ${error.message}`);
+      }
+    }
+  }
+  build = emptyBuild("veteran");
 }

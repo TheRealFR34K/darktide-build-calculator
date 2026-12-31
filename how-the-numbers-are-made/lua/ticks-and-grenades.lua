@@ -215,3 +215,161 @@ function maelstrom()
     bosses = pacing.mutator_monster_specials.init_modify_pacing.specials_monster_spawn_config.health_modifiers,
   }
 end
+
+-- What each combat ability does when it hits, for the Build page's ability box. Every number is read from the game's
+-- settings here, so nothing is typed in by hand. Profiles are in the same shape as a grenade's parts (prof() above).
+local function action_of(template, kind)
+  for name, a in pairs((template or {}).actions or {}) do
+    if a.kind == kind then
+      return a, name
+    end
+  end
+end
+
+
+-- A ticking electrocution: its damage profile is named inside the buff's code, so the caller names it.
+local function shock(buff_name, profile_name)
+  local b = require("scripts/settings/buff/weapon_buff_templates")[buff_name]
+  local every = b.interval
+  if type(every) == "table" then
+    every = (every[1] + every[2]) / 2
+  end
+  return { every = every, dur = b.duration, p = blast(DPT[profile_name], 500, "shock tick") }
+end
+
+-- A shout gets weaker toward its edge: shout_ability.lua lerps from the full power level down to a tenth of it.
+local function shout(template_name, radius)
+  local t = require("scripts/settings/ability/shout_target_templates")[template_name].enemies
+  local pl = t.power_level or 500
+  return {
+    r = radius,
+    near = blast(t.damage_profile, pl, "centre"),
+    far = blast(t.damage_profile, pl * 0.1, "edge"),
+    forced = t.force_stagger_type_if_not_staggered,
+    always = t.force_stagger_type,
+    fdur = t.force_stagger_type_if_not_staggered_duration or t.force_stagger_duration,
+    buff = t.buff_to_add,
+    stacks = t.stacks_to_add,
+  }
+end
+
+function ability_parts()
+  local AB = require("scripts/settings/ability/ability_templates/ability_templates")
+  local LT = require("scripts/settings/lunge/lunge_templates")
+  local ET = require("scripts/settings/damage/explosion_templates")
+  local TS = require("scripts/settings/talent/talent_settings")
+  local o = {}
+
+  local vet = action_of(AB.veteran_combat_ability, "veteran_combat_ability")
+  o.veteran_shout = shout("veteran_shout", vet.radius)
+  local ogryn = action_of(AB.ogryn_taunt_shout, "ogryn_shout")
+  o.ogryn_taunt = shout("ogryn_shout", ogryn.radius)
+  o.broker_shout = shout("broker_rage_shout", TS.broker.combat_ability.punk_rage.shout_radius)
+  local banner = TS.dauntless.abilities.banner.shout
+  o.banner_shout = shout(banner.shout_target_template, banner.radius)
+
+  -- action_psyker_shout.lua: full power within 15% of the range, a quarter at the end; Peril adds up to double.
+  local psy = action_of(AB.psyker_shout, "psyker_shout")
+  o.psyker_shout = {
+    r = psy.shout_range,
+    dot = psy.shout_dot,
+    near = blast(psy.damage_profile, psy.power_level, "centre"),
+    far = blast(psy.damage_profile, psy.power_level * 0.25, "edge"),
+    peril = blast(psy.damage_profile, psy.power_level * 2, "centre at 100% Peril"),
+  }
+
+  -- action_zealot_channel.lua: each pulse hits everyone in its radius, and blinds anyone within force_stagger_radius.
+  local chorus = action_of(WT.zealot_relic, "zealot_channel")
+  o.chorus = {
+    r = chorus.radius,
+    grow = chorus.radius_time_in_action_multiplier,
+    forcedR = chorus.force_stagger_radius,
+    fdur = chorus.force_stagger_duration,
+    every = TS.zealot_3.bolstering_prayer.tick_rate,
+    lasts = chorus.total_time,
+    near = blast(chorus.damage_profile, chorus.power_level, "pulse"),
+  }
+
+  -- Lunges hit at LUNGE_ATTACK_POWER_LEVEL (1000) in player_character_state_lunging.lua; their end blasts use the
+  -- explosion's static power level.
+  local function lunge(name)
+    local l = LT[name]
+    local d = l.damage_settings or {}
+    local r = {
+      r = d.radius,
+      dist = l.distance,
+      impact = blast(d.damage_profile, 1000, "impact"),
+      stops = l.stop_armor_types,
+      stopTags = l.stop_tags and {},
+      forced = l.force_stagger and true or nil,
+    }
+    for tag in pairs(l.stop_tags or {}) do
+      r.stopTags[#r.stopTags + 1] = tag
+    end
+    local e = l.on_finish_explosion and l.on_finish_explosion.explosion_template
+    if e then
+      local power = e.static_power_level or 600
+      r.blast = blast(e.close_damage_profile or e.damage_profile, power, "end blast")
+      r.blastR = e.radius
+    end
+    local s = l.on_finish_directional_shout
+    if s then
+      r.front = s.forward_range
+      r.forcedFront = s.force_stagger_type_if_not_staggered
+      r.fdur = s.force_stagger_type_if_not_staggered_duration
+    end
+    return r
+  end
+  o.zealot_dash = lunge("zealot_dash")
+  o.ogryn_charge = lunge("ogryn_charge")
+  o.ogryn_charge_long = lunge("ogryn_charge_increased_distance")
+  o.adamant_charge = lunge("adamant_charge")
+
+  -- The Chordclaw is a weapon: its sweeps use the default power level, and the strike sticks to what stopped it and rips
+  -- once more (action_sweep.lua, hit_stickyness_settings).
+  local claw = WT.cryptic_transonic_claw.actions
+  local sticky = claw.action_heavy_sticky_attack_1.hit_stickyness_settings
+  o.chordclaw = {
+    main = blast(claw.action_heavy_sticky_attack_1.damage_profile, 500, "strike"),
+    rip = blast(sticky.damage.damage_profile, 500, "rip"),
+    horizontal = blast(claw.action_horizontal_attack_1.damage_profile, 500, "sweep"),
+    stab = blast(claw.action_stab_1.damage_profile, 500, "stab"),
+    noStick = claw.action_heavy_sticky_attack_1.force_abort_breed_tags,
+    crit = claw.action_heavy_sticky_attack_1.guaranteed_crit and true or nil,
+  }
+
+  -- action_dauntless_whip.lua: full power within 15% of its reach, a quarter at the end (eased in cubic).
+  local whip = action_of(WT.dauntless_whip, "dauntless_whip")
+  local whip_settings = TS.dauntless.abilities.whip
+  o.whip = {
+    r = whip.shout_range,
+    dot = whip.shout_dot,
+    narrow = whip.focused_attack.shout_dot,
+    near = blast(whip.damage_profile, whip.power_level, "lash"),
+    far = blast(whip.damage_profile, whip.power_level / 4, "lash, at the tip"),
+    flay = blast(whip.focused_attack.damage_profile, whip.focused_attack.power_level, "focused lash"),
+    flayFar = blast(whip.focused_attack.damage_profile, whip.focused_attack.power_level / 4, "focused lash, at the tip"),
+    shockR = whip_settings.shocking.distance,
+    shock = shock(whip.shocked_buff_template, "dauntless_whip_electrocution"),
+  }
+
+  local discharge = TS.cryptic.discharge_ability
+  o.discharge = {
+    r = { ET.cryptic_discharge_aoe_electrocution_base.radius, ET.cryptic_discharge_aoe_electrocution_base_two.radius,
+      ET.cryptic_discharge_aoe_electrocution_base_three.radius },
+    emitterR = ET.cryptic_discharge_aoe_electrocution.radius,
+    blast = blast(ET.cryptic_discharge_aoe_electrocution.damage_profile, 500, "discharge"),
+    shock = shock(ET.cryptic_discharge_aoe_electrocution.on_hit_buff_template_name, "cryptic_discharge_shock_damage"),
+    jamR = discharge.weapon_malfunction_radius,
+  }
+
+  local field = TS.cryptic.force_field
+  o.force_field = {
+    r = ET.cryptic_force_field_explosion.radius,
+    dur = field.duration,
+    longer = field.increased_duration,
+    blast = blast(ET.cryptic_force_field_explosion.damage_profile, 500, "burst"),
+    shock = shock(ET.cryptic_force_field_explosion.on_hit_buff_template_name, "cryptic_discharge_shock_damage"),
+  }
+  return o
+end

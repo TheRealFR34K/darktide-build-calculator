@@ -21,6 +21,12 @@ const bodyArmour = enemy => ARMOUR_IDS.indexOf(enemy.a);
 const canStagger = enemy =>
   !cantStaggerHere(enemy) && !!enemy.balance.lasts && ["light", "medium", "heavy"].some(kind => enemy.balance.at[kind] >= 0);
 
+// The Beast of Nurgle only acts out an explosion stagger (bt_minion_conditions.lua:1500-1505). A heavy one only makes it
+// spit out a player it swallowed (1507-1523). Any other stagger still counts in the game (num_triggered_staggers, so
+// bonuses against staggered enemies work), but the Beast keeps going. Found by Keet, Hive Tools 3.11.0.
+const ONLY_PLAYS = { chaos_beast_of_nurgle: ["explosion"] };
+const ignoresStagger = (enemy, kind) => !!ONLY_PLAYS[enemy.id] && !ONLY_PLAYS[enemy.id].includes(kind);
+
 const thresholdFor = (enemy, kind) =>
   (isTougher(enemy) ? GAME.stagger.tougher[enemy.id][kind] : null) ?? enemy.balance.at[kind];
 
@@ -158,7 +164,7 @@ function hitBalance(balance, time, { profile, target = 1, enemy, armour, stats, 
   const lasts = staggerSeconds(profile, result, enemy, stats);
   const immuneFor = enemy.balance.immune?.[result.kind] || 0;
   Object.assign(balance, { kind: result.kind, until: time + lasts, immuneUntil: time + immuneFor });
-  return { ...result, worked: true, lasts };
+  return { ...result, worked: true, lasts, ignored: ignoresStagger(enemy, result.kind) };
 }
 
 function carriedOver(profile, enemy, hit) {

@@ -20,27 +20,36 @@ function armourExamples(armour, first) {
   return names.slice(0, EXAMPLES_SHOWN).join(", ") + (more > 0 ? ` and ${more} more` : "");
 }
 
-const scoredOn = name => enemiesById[SCORE_TARGETS[name]].n;
+// "one Dreg Gunner (Dreg Tox Bomber with body shots)": who a single-enemy score is measured on, in both modes.
+function scoredOn(name) {
+  const [head, body] = ["heads", "bodies"].map(shots => enemiesById[SCORE_TARGETS[shots][name]].n);
+  return head === body ? `one ${head}` : `one ${head} (a ${body} with body shots)`;
+}
+const hordeLine = name =>
+  `A Havoc 40 horde, ${Object.keys(HORDE_MIXES[name]).map(id => enemiesById[id].n).join(", ")}, by head armour (with body shots, the ones whose bodies are ${{ U: "Unarmoured", I: "Infested", F: "Flak" }[name]}). Enemies killed a second.`;
 
 // Only the Crusher is Carapace all over in the game data; a few others have Carapace parts (hit-zone overrides).
 const CARAPACE_PARTS = [["renegade_executor", "head"], ["chaos_ogryn_bulwark", "shield"], ["renegade_berzerker", "chest"]];
 function carapaceLine() {
-  const list = armourExamples("super_armor", SCORE_TARGETS.Carapace);
-  const scored = scoredOn("Carapace");
+  const list = armourExamples("super_armor", SCORE_TARGETS.heads.Carapace);
+  const scored = enemiesById[SCORE_TARGETS.heads.Carapace].n;
   const parts = CARAPACE_PARTS.filter(([id]) => enemiesById[id]?.n).map(([id, part]) => `the ${enemiesById[id].n}'s ${part}`);
   const whole = list === scored ? `Only the ${scored} is covered in it` : list;
-  return `${whole}${parts.length ? `, plus ${parts.join(", ")}` : ""}. Scored on one ${scored}.`;
+  return `${whole}${parts.length ? `, plus ${parts.join(", ")}` : ""}. Scored on ${scoredOn("Carapace")}.`;
 }
 
 let termTexts; // filled the first time, once GAME is ready
 function termText(word) {
   termTexts ??= {
-    Unarmoured: `No armour. ${armourExamples("unarmored", SCORE_TARGETS.Unarmoured)}. Scored on a pack of ${HORDE_SIZE} ${scoredOn("Unarmoured")}s.`,
-    Infested: `${armourExamples("disgustingly_resilient", SCORE_TARGETS.Infested)}. Scored on a pack of ${HORDE_SIZE} ${scoredOn("Infested")}s.`,
-    Flak: `${armourExamples("armored", SCORE_TARGETS["Flak elite"])}. Scored on a ${scoredOn("Flak elite")}, a ${scoredOn("Vanguard")} and packs of Bruisers and Armoured Groaners.`,
-    Maniac: `${armourExamples("berserker", SCORE_TARGETS.Maniac)}. Scored on one ${scoredOn("Maniac")}.`,
+    U: `Unarmoured horde. ${hordeLine("U")}`,
+    I: `Infested horde. ${hordeLine("I")}`,
+    F: `Flak horde. ${hordeLine("F")}`,
+    Unarmoured: `No armour. ${armourExamples("unarmored", SCORE_TARGETS.heads.Unarmoured)}. Scored on ${scoredOn("Unarmoured")}.`,
+    Infested: `${armourExamples("disgustingly_resilient", SCORE_TARGETS.heads.Infested)}. Scored on ${scoredOn("Infested")}.`,
+    Flak: `${armourExamples("armored", SCORE_TARGETS.heads.Flak)}. Scored on ${scoredOn("Flak")}.`,
+    Maniac: `${armourExamples("berserker", SCORE_TARGETS.heads.Maniac)}. Scored on ${scoredOn("Maniac")}.`,
     Carapace: `${carapaceLine()} Rending helps against it.`,
-    Unyielding: `${armourExamples("resistant", SCORE_TARGETS.Unyielding)}. Scored on one ${scoredOn("Unyielding")}.`,
+    Unyielding: `${armourExamples("resistant", SCORE_TARGETS.heads.Unyielding)}. Scored on ${scoredOn("Unyielding")}.`,
     Mobility: "Our score: good dodges in a row times how far each one goes.",
     "kills/s": "Under a score: kills a second in a horde (higher is better), or seconds to kill one enemy (lower is better).",
     Dodges: "Good dodges in a row. Past that, each dodge gets shorter.",
@@ -58,8 +67,6 @@ function termText(word) {
     Rending: "Cuts through armour: more damage on Flak, Maniac, Unyielding and Carapace, none on Unarmoured or Infested. Stops at 100%.",
     Brittleness: "Rending stuck on the enemy, from you or a teammate. It adds to every hit the enemy takes.",
     "Havoc 40": "The top Havoc rank. Every score is measured there, whatever difficulty you picked.",
-    "Carapace burst (special hit)": "The best single revved, powered or special hit into a Havoc 40 Crusher. No perks, blessings or crits.",
-    "Carapace burst (full clip)": "A whole clip into a Havoc 40 Crusher, before you reload. No perks, blessings or crits.",
     Stamina: "What the weapon adds to your class's own stamina.",
     "Clip / reserve": "Rounds in one clip / rounds you carry on top.",
   };
@@ -68,7 +75,7 @@ function termText(word) {
 
 // The fold of the words above that aren't clear on their own, on the Build tab and the cheat sheet. Same text as the
 // pop-ups, so the two never disagree.
-const LEGEND_WORDS = ["Unarmoured", "Infested", "Flak", "Maniac", "Carapace", "Unyielding", "kills/s", "Mobility", "Havoc 40",
+const LEGEND_WORDS = ["U", "I", "F", "Unarmoured", "Infested", "Flak", "Maniac", "Carapace", "Unyielding", "kills/s", "Mobility", "Havoc 40",
   "Cleave", "Impact", "Rending", "Brittleness", "Dump stat", "Toughness", "Toughness damage taken", "Toughness gained back",
   "Coherency", "Good dodges", "Wounds", "Corruption", "Peril"];
 

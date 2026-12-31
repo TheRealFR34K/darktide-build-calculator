@@ -1729,7 +1729,6 @@ function havoc()
   end
   return o
 end
-function verify(wname, an, idx, ti, armor, crit, weak, sb) end
 
 -- Debuffs that make an enemy take more damage from the whole team.
 function debf(id)

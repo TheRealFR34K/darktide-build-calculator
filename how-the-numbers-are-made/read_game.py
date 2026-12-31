@@ -479,6 +479,7 @@ def main(data, source):
         "debuffs": read_team_debuffs(game, classes),
         "ticks": game.ask("ticks"),
         "grenades": read_grenades(game),
+        "abilities": game.ask("ability_parts"),
         "lasts": game.ask("blitz_lasts"),
         "bosses": game.ask("bosses"),
         "maelstrom": game.ask("maelstrom"),

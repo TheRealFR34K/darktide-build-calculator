@@ -108,24 +108,32 @@ function pickedUpgrades(hand) {
   );
 }
 
-let lastBuildRating = {}; // hand -> { key, score, raw }
+let lastBuildRating = {}; // hand -> { key, score, raw, attacks }
 
-// Uses the same fixed bands as the cheat sheet, so your perks and blessings can only raise a score.
+// Uses the same fixed bands as the cheat sheet, so your perks and blessings can only raise a score. Only the shot mode
+// the cheat sheet's "Body shots" switch picks is worked out; the scores come back under the plain names either way.
 function buildScores(hand) {
   const weapon = equipped(hand);
   // The other hand and the name don't change this hand's scores (tests/run.js checks), so a gun change keeps the melee scores.
-  const key = JSON.stringify([{ ...build, [hand === "m" ? "r" : "m"]: null, name: null }, view.perfectParries]);
+  const charged = !!view.greatswordCharged && NO_SPECIAL_COMBOS.has(weapon.id);
+  const key = JSON.stringify([{ ...build, [hand === "m" ? "r" : "m"]: null, name: null }, view.perfectParries, !!view.bodyShots, charged]);
   if (lastBuildRating[hand]?.key === key) return lastBuildRating[hand].score;
 
   const upgrades = pickedUpgrades(hand);
-  const main = attacksOf(weapon).filter(attack => isMainAttack(weapon, attack));
+  const fighting = charged ? chargedGreatsword(weapon) : weapon;
+  const main = attacksOf(fighting).filter(attack => isMainAttack(fighting, attack));
   const raw = {};
-  for (const rival of rivals()) {
-    raw[rival.name] = Math.max(...everyAttack(weapon, main, rival).map(attack => damageWith(weapon, attack, rival, upgrades)));
+  const best = {}; // rival name -> the attack or combo behind its score, for the Build page's best combos
+  for (const rival of rivals(weapon.slot, [view.bodyShots ? "bodies" : "heads"])) {
+    raw[rival.name] = -Infinity;
+    for (const attack of everyAttack(fighting, main, rival)) {
+      const damage = damageWith(fighting, attack, rival, upgrades);
+      if (damage > raw[rival.name]) [raw[rival.name], best[rival.name]] = [damage, attack.label];
+    }
   }
-  raw["Flak elite"] = raw.Flak;
   const { score: all } = scoresFrom(weapon.slot, raw, true);
-  const score = Object.fromEntries(RATING_NAMES.filter(name => name !== "Mobility").map(name => [name, all[name]]));
-  lastBuildRating[hand] = { key, score, raw };
+  const score = Object.fromEntries(SCORE_NAMES.map(name => [name, all[shownScore(name)]]));
+  const attacks = Object.fromEntries(SCORE_NAMES.map(name => [name, best[shownScore(name)]]));
+  lastBuildRating[hand] = { key, score, raw, attacks };
   return score;
 }

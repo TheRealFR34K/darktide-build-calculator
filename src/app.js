@@ -51,10 +51,11 @@ const view = {
 
   // Cheat sheet
   slot: "melee",
-  sort: "Infested",
+  sort: "I",
   worstFirst: false,
-  ignoreMeta: false,
   perfectParries: false,
+  greatswordCharged: false, // Build page only: a Blaze Force Greatsword opens with its charged swing
+  bodyShots: false, // "Body shots (I'm not that cocky)": every score with every hit on the body
   search: "",
 };
 

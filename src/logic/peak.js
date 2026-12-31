@@ -5,36 +5,116 @@
 // Melee against one tough enemy is about openings: you dodge an attack with your special ready, then land
 // what you can on its head before the next one. Big slow hits that don't fit in the opening don't count.
 
-const HORDE_SIZE = 8;
+// How many enemies a horde score lets one swing or shot reach. Cleave (or a gun's penetration) is the real limit for
+// almost everything: only a few profiles go past 8 targets. ESTIMATES, not read from the game: the exported data has
+// no swing reach, so how many packed enemies fit inside one sweep or blast is a guess (havoc40-enemy-mix.md, "Crowd
+// size": about 12-15 for sweeps and blasts, one wave of about 36 for a shot going down a line).
+const HORDE_SIZE = { melee: 12, ranged: 36 };
 
 // How long each enemy's melee attacks take, by armour. Every enemy counts the same, however many attacks it has.
+// Bosses (and mode-only copies of enemies) never count: the scores are measured on enemies you meet every mission.
 const openingsByArmour = {};
 for (const enemy of GAME.breeds) {
+  if (GAME.bosses.includes(enemy.id) || enemy.tg.includes("mutator")) continue;
   const attacks = GAME.threats.filter(attack => attack.b === enemy.id && attack.ty === "melee" && attack.dur);
   const openings = (openingsByArmour[ARMOUR_IDS.indexOf(enemy.a)] ??= []);
   openings.push(...attacks.map(attack => ({ seconds: attack.dur, weight: 1 / attacks.length })));
 }
 
-// Who each score is measured against. Hordes are a crowd, the rest are one enemy.
+// The Mutant has no melee attack, only its charge. Dodge it and it runs past for 2.1 s (charge_grab_miss,
+// cultist_mutant_actions.lua:62-63, used at bt_mutant_charger_charge_action.lua:475), copied by hand. Hitting a wall
+// stuns it for 3.5 s instead (wall_stun_time, line 52), but that needs a wall behind you, so it isn't counted.
+// The Pox Hound has no melee attack either, only its pounce. Dodge it and it lands for 1.5 s (landing_duration,
+// chaos_hound_actions.lua:35, used at bt_chaos_hound_leap_action.lua:782) before it runs off to pounce again.
+// The Dreg Gunner needs nothing here: up close it swings its bayonet or stock (about 2.1 s each, in GAME.threats),
+// and shooting is what it does from range, so the opening is one of those swings.
+const OWN_OPENINGS = { cultist_mutant: [{ seconds: 2.1, weight: 1 }], chaos_hound: [{ seconds: 1.5, weight: 1 }] };
+
+// A one-enemy score uses that enemy's own attacks (each the same weight); anything else uses everyone with its armour.
+function openingsOf(rival) {
+  const { enemy } = rival;
+  if (!enemy) return openingsByArmour[rival.armour];
+  if (OWN_OPENINGS[enemy.id]) return OWN_OPENINGS[enemy.id];
+  const attacks = GAME.threats.filter(attack => attack.b === enemy.id && attack.ty === "melee" && attack.dur);
+  return attacks.length ? attacks.map(attack => ({ seconds: attack.dur, weight: 1 / attacks.length })) : openingsByArmour[rival.armour];
+}
+
+// The enemies in each horde score, by HEAD armour, and how many of each (FR34K, Dec 30 2026). The shares are the rough
+// ones from havoc40-enemy-mix.md section 7: Dreg and Scab rank-and-file both in, because the faction switches during a
+// mission (roamer_pacing _update_faction_switch). Infested is the variant 5 main horde. They are inference, not code.
+const HORDE_MIXES = {
+  U: { cultist_assault: 40, renegade_melee: 25, chaos_armored_infected: 15, chaos_newly_infected: 20 },
+  I: { chaos_poxwalker: 38, chaos_mutated_poxwalker: 36, chaos_lesser_mutated_poxwalker: 19 },
+  F: { renegade_rifleman: 45, renegade_assault: 25, cultist_melee: 30 },
+};
+const HORDE_NAMES = Object.keys(HORDE_MIXES);
+const HORDE_ARMOURS = { U: UNARMOURED, I: INFESTED, F: FLAK };
+const headArmourOf = enemy => ARMOUR_IDS.indexOf(enemy.oz?.head || enemy.a);
+const torsoArmourOf = enemy => ARMOUR_IDS.indexOf(enemy.oz?.torso || enemy.a);
+
+// Body shots: the same enemies, grouped again by what their TORSO is (a Scab Bruiser's bare head is Unarmoured, its
+// body Flak). Each keeps its share from above.
+function hordeMix(name, shots) {
+  if (shots !== "bodies") return HORDE_MIXES[name];
+  const all = Object.assign({}, ...Object.values(HORDE_MIXES));
+  return Object.fromEntries(Object.entries(all).filter(([id]) => torsoArmourOf(enemiesById[id]) === HORDE_ARMOURS[name]));
+}
+
+const bodyName = name => "body:" + name;
+const SHOT_MODES = ["heads", "bodies"];
+
+// Who each score is measured against. Hordes are a crowd of the mix above, the rest are one enemy.
+// shots: "heads" (every aimed hit on the head; half of them in a melee horde) or "bodies" (every hit on the torso).
 // High Havoc ranks make hordes tougher and harder to cut through, which changes who's best.
-function rivals() {
-  const horde = id => {
-    const enemy = enemiesById[id];
-    return { crowd: HORDE_SIZE, mass: enemyMass(enemy), health: healthNow(enemy), tags: enemy.tg };
-  };
-  const single = tags => ({ crowd: 1, mass: 1, tags });
-  return [
-    { name: "Unarmoured", armour: UNARMOURED, ...horde("chaos_newly_infected") },
-    { name: "Infested", armour: INFESTED, ...horde("chaos_poxwalker") },
-    { name: "Flak", armour: FLAK, stagger: 3, ...single(["elite"]) },
-    // These count for part of the Flak score, see ratings.js. Scabs and Groaners have bare heads, Dregs only have helmets.
-    { name: "Groaner horde", armour: FLAK, headArmour: UNARMOURED, ...horde("chaos_armored_infected") },
-    { name: "Scab horde", armour: FLAK, headArmour: UNARMOURED, ...horde("renegade_melee") },
-    { name: "Dreg horde", armour: UNARMOURED, headArmour: FLAK, ...horde("cultist_melee") },
-    { name: "Maniac", armour: MANIAC, stagger: 3, ...single(["special"]) },
-    { name: "Carapace", armour: CARAPACE, stagger: 1, ...single(["elite", "ogryn"]) },
-    { name: "Unyielding", armour: UNYIELDING, ...single(["monster"]) },
-  ];
+function rivals(slot = "melee", modes = SHOT_MODES) {
+  const crowd = HORDE_SIZE[slot];
+  const list = [];
+  for (const shots of modes) {
+    const named = name => (shots === "bodies" ? bodyName(name) : name);
+    for (const name of HORDE_NAMES) {
+      const mix = Object.entries(hordeMix(name, shots)).map(([id, weight]) => {
+        const enemy = enemiesById[id];
+        return {
+          weight,
+          rival: {
+            crowd,
+            mass: enemyMass(enemy),
+            health: healthNow(enemy),
+            tags: enemy.tg,
+            armour: torsoArmourOf(enemy),
+            headArmour: headArmourOf(enemy),
+            shots,
+          },
+        };
+      });
+      // The mix's own fields are its biggest part's, for anything that looks at one enemy (uptime.js readFight).
+      const biggest = mix.reduce((a, b) => (b.weight > a.weight ? b : a)).rival;
+      list.push({ name: named(name), score: name, ...biggest, mix });
+    }
+    // One enemy: the toughest every-mission non-boss whose head (or torso, for body shots) is that armour
+    // (ratings.js SCORE_TARGETS).
+    for (const name of SINGLE_NAMES) {
+      const enemy = enemiesById[SCORE_TARGETS[shots][name]];
+      const armour = shots === "bodies" ? torsoArmourOf(enemy) : headArmourOf(enemy);
+      const stagger = { Flak: 3, Maniac: 3, Carapace: 1 }[name];
+      list.push({ name: named(name), score: name, armour, crowd: 1, mass: 1, tags: enemy.tg, enemy, shots, ...(stagger ? { stagger } : {}) });
+    }
+  }
+  return list;
+}
+
+// A horde score: kills a second against the whole mix, with one attack. Each enemy takes its own time to kill, so the
+// mix is a weighted harmonic mean: kills/s = total weight / sum of (weight / kills a second on that enemy).
+function mixKills(rival, killsOn) {
+  let weights = 0;
+  let time = 0;
+  for (const { weight, rival: part } of rival.mix) {
+    const kills = killsOn(part);
+    if (!(kills > 0)) return 0;
+    weights += weight;
+    time += weight / kills;
+  }
+  return weights / time;
 }
 
 /* ---- What a perk or blessing adds ---- */
@@ -129,6 +209,7 @@ function readUpgrade(option) {
 // Free kills need a hit that kills outright, so an average bonus can fall just short of a kill you'd often get.
 // For those, each blessing is either fully on or off, weighted by how often that happens.
 function damageWith(weapon, attack, rival, upgrades) {
+  if (rival.mix) return mixKills(rival, part => damageWith(weapon, attack, part, upgrades) / part.health);
   if (rival.crowd === 1 || !upgrades.some(upgrade => upgrade.freeKills)) {
     return damageAt(weapon, attack, rival, upgrades);
   }
@@ -213,6 +294,23 @@ function damageAt(weapon, attack, rival, upgrades, switched) {
     onBody: { armour: rival.armour },
     onHead: { armour: rival.headArmour ?? rival.armour },
   };
+  // One enemy: its own head and body armour and multipliers from the game (some heads take more, the Scab Vanguard's
+  // less). Body shots aim every hit at the torso; hits the game moves to the head (a force sword's fling) still go there.
+  if (rival.enemy) {
+    const { enemy } = rival;
+    const onHead = { armour: headArmourOf(enemy), hitzone: hitzoneMultiplier(enemy, true, attack), weakspot: !!enemy.hw };
+    const onBody = { armour: torsoArmourOf(enemy), hitzone: hitzoneMultiplier(enemy, false, attack) };
+    const aimed = rival.shots === "bodies" ? { ...onBody, weakspot: false } : onHead;
+    Object.assign(hit, {
+      enemyId: enemy.id,
+      weakspot: aimed.weakspot,
+      weakspotType: enemy.hw,
+      hitzone: aimed.hitzone,
+      blastHitzone: hitzoneMultiplier(enemy, false, { explosion: true }),
+      onBody,
+      onHead,
+    });
+  }
   const mass =
     rival.mass * (stats.consumed_hit_mass_modifier ?? 1) * (stats.consumed_hit_mass_modifier_on_weakspot_hit ?? 1);
 
@@ -267,11 +365,12 @@ function sanctificationPerSecond(weapon, attack, stats) {
 
 const isPoisonMode = attack => attack.isPowered || attack.kind === "special shot";
 
-// Bosses live long enough to hold every stack. Elites and specials die while it's still building up.
+// Elites and specials die while it's still building up. (Bosses would hold every stack, but no score is on a boss.)
 const ELITE_LASTS = 3;
+const isBossRival = rival => !!rival.tags?.includes("monster");
 
 function averageStacks(perSecond, most, rival) {
-  if (rival.armour === UNYIELDING) return most;
+  if (isBossRival(rival)) return most;
   const buildUp = Math.min(ELITE_LASTS, most / perSecond);
   return (perSecond * buildUp * (buildUp / 2) + most * (ELITE_LASTS - buildUp)) / ELITE_LASTS;
 }
@@ -301,7 +400,7 @@ function poisonedDamage(weapon, attack, stats, rival, tick, perSecond) {
   const blast = (profile, far) =>
     Math.min(rival.health, hitDamage(profile, 1, rival.armour, stats, { ...blastHit, far }));
   const edge = (blast(deathBlast.edge, false) + blast(deathBlast.edge, true)) / 2;
-  const splash = CLOSE_NEIGHBOURS * blast(deathBlast.close) + (rival.crowd - 1 - CLOSE_NEIGHBOURS) * edge;
+  const splash = CLOSE_NEIGHBOURS * blast(deathBlast.close) + (Math.min(rival.crowd, BLAST_CROWD) - 1 - CLOSE_NEIGHBOURS) * edge;
   const killsPerDart = damage / rival.health;
   return (damage + killsPerDart * splash) / seconds;
 }
@@ -371,7 +470,7 @@ function thrownPoison(weapon, attack, rival, stats, heads) {
   const tick = GAME.ticks.find(option => option.id === SHIV_POISON.tick);
   const stacks = Math.min(tick.m, SHIV_POISON.stacks + 2 * heads);
   const whole = wholeTickDamage(tick, stacks, rival.armour, stats);
-  if (rival.armour === UNYIELDING) return whole.total / whole.seconds;
+  if (isBossRival(rival)) return whole.total / whole.seconds;
   const fullTicks = Math.ceil(tick.dur / tick.every - 1e-6);
   let damage = 0;
   for (let index = 1; index * tick.every <= ELITE_LASTS; index++) {
@@ -384,7 +483,7 @@ function thrownPoison(weapon, attack, rival, stats, heads) {
 
 function openWithThrow(weapon, combo, rival) {
   const [name, action] = Object.entries(weapon.acts).find(([, option]) => option.k === "weapon_throw") || [];
-  if (!action || rival.armour === UNYIELDING) return null;
+  if (!action || isBossRival(rival)) return null;
   const opener = {
     action: name,
     profile: action.p[0],
@@ -415,12 +514,13 @@ function damageInOpenings(weapon, attack, stats, rival, hit, heads = 1) {
   // Every opening is a fresh start, so it begins with the combo's first swings and not the part that repeats.
   const { opener, leadIn = [], swings } = attack;
   const fromTheTop = [...leadIn, ...swings];
-  const openings = openingsByArmour[rival.armour];
+  const openings = openingsOf(rival);
   const longest = Math.max(...openings.map(opening => opening.seconds));
   const opened = opener && [opener, ...fromTheTop];
   const hits = hitsInTime(weapon, stats, opened || fromTheTop, swings, longest);
   // You won't parry everything, or always have your special powered up in time.
-  const usual = opener?.isRiposte ? (view.perfectParries ? 1 : USUAL.parries) : opener?.isPowered ? USUAL.specialReady : 1;
+  const specialReady = weapon.charged ? 1 : USUAL.specialReady; // ticking "charged" says it's ready
+  const usual = opener?.isRiposte ? (view.perfectParries ? 1 : USUAL.parries) : opener?.isPowered ? specialReady : 1;
   const plainHits = (weapon.specialCooldown || usual < 1) && hitsInTime(weapon, stats, fromTheTop, swings, longest);
 
   const damageBy = (landed, seconds) =>
@@ -603,7 +703,8 @@ function mixedOrders(inputs) {
 
 const mixCache = new WeakMap();
 
-// Every mix from each place a fight can start: fresh, with the special on, or after a push attack, powered hit or parry.
+// Every mix from each place a fight can start: fresh, with the special on, or after a push attack, sprint attack,
+// powered hit or parry.
 // Only a Psyker's parries and each class's stamina change them, so the search is shared and only the pushes are
 // checked again for each stamina.
 function mixesOf(weapon) {
@@ -624,6 +725,19 @@ function findMixes(weapon) {
     starts.push({ name: "Special on: ", state: special.state, isPowered: true });
     const intro = ["push", "follow"];
     starts.push({ name: "Special on: push attack, then ", state: special.state, isPowered: true, intro, isOpening: true });
+  }
+  // Sprinting in: the Relic Blade and Blaze Force Greatsword have their own attacks from a sprint (the Relic Blade's
+  // heavy is a stab). The sprint windup is only reached by sprinting, so it can start a fight once and never comes back
+  // mid-combo: after it the game chains into the normal windups (action_melee_start_sprint in the weapon templates).
+  if (weapon.acts.action_melee_start_sprint) {
+    const sprinting = { windup: "action_melee_start_sprint", isPowered: false };
+    for (const input of ["heavy", "light"]) {
+      starts.push({ name: `Sprint ${input}, then `, state: sprinting, intro: [input], isOpening: true });
+      if (special?.step.powersUp && !weapon.oneSwing) {
+        const powered = { ...sprinting, last: special.state.last, isPowered: true };
+        starts.push({ name: `Special on: sprint ${input}, then `, state: powered, isPowered: true, intro: [input], isOpening: true });
+      }
+    }
   }
   const lightCombo = { label: "Light combo", input: "light_attack" };
   const parry = openWithRiposte(weapon, lightCombo);

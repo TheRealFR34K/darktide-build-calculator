@@ -5,7 +5,7 @@
 // The numbers below are this calculator's own guesses at a good player in a normal fight. Every weapon gets the same ones.
 
 const USUAL = {
-  headshots: 0.6, // on one tough enemy. Hordes use half.
+  headshots: 1, // on one tough enemy every hit you aim lands on the head (FR34K, Dec 30 2026). Hordes use half.
   hordeHeadshots: 0.5,
   parries: 0.3, // of the attacks you could parry
   specialReady: 0.75, // openings where your special is already powered up
@@ -81,17 +81,18 @@ function readFight(weapon, attack, rival) {
 
   const fight = {
     isHorde,
-    isBoss: rival.armour === UNYIELDING,
+    isBoss: !!rival.tags?.includes("monster"),
     isMelee: weapon.slot === "melee",
     isPowered: !!attack.isPowered,
     hitsPerSecond: swinging / seconds,
     seconds,
-    heads: isHorde ? USUAL.hordeHeadshots : USUAL.headshots,
+    // Body shots ("I'm not that cocky") put every hit on the torso. Guns in a horde aim down a line of heads.
+    heads: rival.shots === "bodies" ? 0 : isHorde && weapon.slot === "melee" ? USUAL.hordeHeadshots : USUAL.headshots,
     crits: swings.reduce((total, swing) => total + critChance({}, weapon, swing.critChance), 0) / swings.length,
     heavies: shareOf(swing => swing.profile.st === "heavy"),
     specials: shareOf(swing => /special/.test(swing.action)),
     pushes: /push/i.test(attack.label || ""),
-    staggered: USUAL.staggered[rival.name] || 0,
+    staggered: USUAL.staggered[rival.score ?? rival.name] || 0,
     multiHits: isHorde ? (targets >= 3 ? 1 : 0) : targets >= 3 ? USUAL.crowdAroundTough : 0,
     oneShots: 0.5,
     killsPerSecond: 1 / EVERY.killNearTough,

@@ -353,8 +353,10 @@ th {
   white-space: nowrap;
   border: 0;
 }
-.score-rows tr:first-child td {
+.score-rows tr.score-head td {
   font-size: 12px;
+  white-space: normal;
+  vertical-align: bottom;
 }
 .score-rows small {
   font-weight: 700;
@@ -378,7 +380,7 @@ th {
   .score-rows th {
     font-size: 11px;
   }
-  .score-rows tr:first-child td {
+  .score-rows tr.score-head td {
     font-size: 9px;
   }
   .score-rows small {
@@ -389,7 +391,7 @@ th {
   .score-rows th {
     font-size: 9px;
   }
-  .score-rows tr:first-child td {
+  .score-rows tr.score-head td {
     font-size: 7.5px;
   }
 }
@@ -443,6 +445,15 @@ th {
   margin: 0;
 }
 
+/* The enemy a cheat sheet column is measured on, above its heading. */
+.ref {
+  display: block;
+  padding: 0 4px;
+  font-size: 10px;
+  font-weight: normal;
+  line-height: 1.2;
+  color: var(--muted);
+}
 /* Cheat sheet headings you click to sort. */
 .sort {
   padding: 2px 4px;
@@ -1141,4 +1152,34 @@ h1 {
 .card .card::before,
 .card .card::after {
   display: none;
+}
+/* The Build tab's ability box (pages/ability-box.js). */
+.ability-entry + .ability-entry {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line, #333);
+}
+.ability-entry h3 {
+  margin: 0 0 4px;
+}
+.ability-cd,
+.ability-mods {
+  margin: 2px 0 6px;
+}
+.ability-line {
+  margin: 3px 0;
+}
+.ability-table {
+  margin: 10px 0 4px;
+  font-size: 0.95em;
+}
+.ability-text summary {
+  cursor: pointer;
+}
+ul.best-combo {
+  margin: 2px 0 8px;
+  padding-left: 18px;
+}
+p.best-combo {
+  margin: 8px 0 0;
 }

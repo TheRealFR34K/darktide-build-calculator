@@ -44,7 +44,11 @@ function staggerHeadline(enemy) {
     .map(kind => [STAGGER_LEVELS[staggerLevel(kind)], thresholdFor(enemy, kind) * enemy.balance.resist])
     .filter(([, strength]) => strength >= 0)
     .map(([level, strength]) => `${level} <b>${upToTwoDecimals(strength)}</b>`);
-  return `<p class="headline">${name}: strength needed from most melee hits: ${needs.join(", ")}.</p>`;
+  const beast = ONLY_PLAYS[enemy.id]
+    ? note(`Only explosions really stagger it. Other staggers still count in the game (bonuses against staggered
+        enemies work), but it keeps going, and a Heavy one only makes it spit out a swallowed player. Found by Keet, Hive Tools 3.11.0.`)
+    : "";
+  return `<p class="headline">${name}: strength needed from most melee hits: ${needs.join(", ")}.</p>${beast}`;
 }
 
 function staggerStats(weapon) {
@@ -100,7 +104,7 @@ function staggerCard(weapon, enemy) {
       return [
         attack.kind === "push" ? "Push" : escapeHtml(attack.label),
         staggerBadge(result),
-        result.worked ? `${oneDecimal(result.lasts)} s` : "–",
+        result.worked && !result.ignored ? `${oneDecimal(result.lasts)} s` : "–",
         inARow || (gap ? "never" : "–"),
         nextLevel(result),
       ];
@@ -121,6 +125,7 @@ function staggerCard(weapon, enemy) {
 
 const staggerBadge = result => {
   const level = result?.worked ? staggerLevel(result.kind) : 0;
+  if (level && result.ignored) return `${STAGGER_LEVELS[level]} <small>(the game counts it, but the Beast ignores it)</small>`;
   const colour = level >= 3 ? "high" : level === 2 ? "medium" : "low";
   return level ? `<span class="score ${colour}">${STAGGER_LEVELS[level]}</span>` : "None";
 };
@@ -195,6 +200,7 @@ function comboSummary({ total, time, staggered, isKill }) {
 }
 
 function comboStagger(stagger) {
+  if (stagger.worked && stagger.ignored) return staggerBadge(stagger);
   if (stagger.worked) return `${staggerBadge(stagger)} for ${oneDecimal(stagger.lasts)} s`;
   return stagger.isImmune ? "None <small>(still recovering from the last one)</small>" : "None";
 }

@@ -5,6 +5,7 @@ function buildPage() {
   const results = [
     youCard(),
     build.cls === "dauntless" ? faithCard() : rechargeCard(),
+    abilityBox(),
     build.cls === "psyker" ? perilCard() : "",
     holdingCard(),
     resistanceCard(),
@@ -28,7 +29,10 @@ const startHere = () =>
 
 /* ---- At a glance ---- */
 
-const GLANCE_ARMOURS = ["Unarmoured", "Infested", "Flak", "Maniac", "Carapace", "Unyielding"];
+const GLANCE_ARMOURS = SCORE_NAMES; // U, I, F hordes, then the six single enemies
+// The Build page spells the horde scores out: not everyone reads the cheat sheet's U, I, F key.
+const HORDE_LABELS = { U: "Unarmoured hordes", I: "Infested hordes", F: "Flak hordes" };
+const scoreLabel = name => term(name, HORDE_LABELS[name] || name);
 
 // For each armour, the better of your two weapons with everything you picked (the With build scores), then the
 // survival numbers from the You card.
@@ -44,11 +48,11 @@ function glanceCard() {
     speeds: killSpeeds(lastBuildRating[hand].raw),
   }));
   const rows = GLANCE_ARMOURS.map(name => {
-    const shown = name === "Flak" ? "Flak elite" : name; // same as the cheat sheet: Flak shows the Scab Rager time
+    const shown = shownScore(name); // the cheat sheet's "Body shots" switch picks which set
     const isBetter = (a, b) => b.score[name] > a.score[name] || (b.score[name] === a.score[name] && b.speeds[shown] > a.speeds[shown]);
     const best = weapons.reduce((a, b) => (isBetter(a, b) ? b : a));
     return [
-      term(name),
+      scoreLabel(name),
       `${scoreBadge(best.score[name])} <small class="kill">${killText(shown, best.speeds[shown])}</small>`,
       `<small>${escapeHtml(weaponName(equipped(best.hand)))}</small>`,
     ];
@@ -59,7 +63,7 @@ function glanceCard() {
   const row = (name, show) => [name, withSwitches(show(always), show(switched))];
   return card(
     title,
-    note(`Your best weapon against each armour, with your whole build, on the cheat sheet's fixed cut-offs (${term("Havoc 40")}).`) +
+    note(`Your best weapon against each armour, with your whole build, on the cheat sheet's fixed cut-offs (${term("Havoc 40")}${view.bodyShots ? ", body shots, as picked on the Cheat sheet" : ""}).`) +
       `<table class="glance">${rows.map(cells => `<tr>${cells.map(cell => `<td>${cell}</td>`).join("")}</tr>`).join("")}</table>` +
       table(
         ["", ""],
@@ -113,7 +117,8 @@ function weaponOptions(hand, weapon) {
 function weaponScores(hand, weapon) {
   const ratings = ratingsOrWait(weapon.slot);
   if (!ratings) return `<p class="scores">Working out scores...</p>`;
-  const base = ratings[weapon.id].score;
+  const saved = ratings[weapon.id].score;
+  const base = Object.fromEntries(RATING_NAMES.map(name => [name, saved[shownScore(name)]]));
   const built = onDifficulty(SCORED_ON, () => buildScores(hand));
   const names = Object.keys(built);
 
@@ -124,17 +129,53 @@ function weaponScores(hand, weapon) {
     return ` <small class="${isUp ? "raised" : "lowered"}">${isUp ? "▲" : "▼"}${Math.abs(difference)}</small>`;
   };
   const row = (title, cells) => `<tr><th>${title}</th>${cells.map(cell => `<td>${cell}</td>`).join("")}</tr>`;
+  // One table, six columns so it still fits a phone: each horde score sits right above its armour's single enemy
+  // (U over Unarmoured, I over Infested, F over Flak).
+  const singles = names.filter(name => !HORDE_NAMES.includes(name));
+  const hordeOver = single => HORDE_NAMES.find(horde => HORDE_LABELS[horde].startsWith(single + " "));
+  const hordeCells = show => singles.map(single => (hordeOver(single) ? show(hordeOver(single)) : ""));
   return `
-    <div class="score-box"><table class="score-rows">
-      ${row("", names.map(name => term(name)))}
-      ${row("Base", names.map(name => scoreBadge(base[name])))}
-      ${row("With build", names.map(name => scoreBadge(built[name]) + change(name)))}
-    </table></div>
+    <div class="score-box">
+      <table class="score-rows">
+        ${row("", hordeCells(horde => term(horde, HORDE_LABELS[horde].replace(" ", "<br>")))).replace("<tr>", '<tr class="score-head">')}
+        ${row("Base", hordeCells(horde => scoreBadge(base[horde])))}
+        ${row("With build", hordeCells(horde => scoreBadge(built[horde]) + change(horde)))}
+        ${row("", singles.map(name => term(name))).replace("<tr>", '<tr class="score-head">')}
+        ${row("Base", singles.map(name => scoreBadge(base[name])))}
+        ${row("With build", singles.map(name => scoreBadge(built[name]) + change(name)))}
+      </table>
+    </div>
     <p class="scores">${term("Mobility")} ${scoreBadge(base.Mobility)}</p>
+    ${weapon.slot === "melee" ? bestCombos(lastBuildRating[hand]?.attacks) : ""}
     ${note(`Base is the cheat sheet's score: the weapon with no perks or blessings. With build adds your own perks,
       blessings, dump stat, curios and talents, so it can go past 10. Both are always on ${term("Havoc 40")}. Bonuses that come and go count for how often they'd really be up.`)}
-    ${weapon.slot === "melee" ? viewSwitch("perfectParries", "Count perfect parries") : ""}`;
+    ${weapon.slot === "melee" ? viewSwitch("perfectParries", "Count perfect parries") : ""}
+    ${NO_SPECIAL_COMBOS.has(weapon.id) ? greatswordChargedSwitch() : ""}`;
 }
+
+// The combo behind each With build score, hordes and single enemies apart. Columns that share a combo share a line,
+// and a run of the same hit is shortened ("heavy, heavy, heavy" reads "heavy x3").
+const shortCombo = label =>
+  label.replace(/\b(\w+)((?:, \1(?=,|$))+)(?=,|$)/gi, (run, hit, rest) => `${hit} x${rest.split(",").length}`);
+function bestCombos(attacks) {
+  if (!attacks) return "";
+  const group = (title, names) => {
+    const byCombo = new Map();
+    for (const name of names) if (attacks[name]) byCombo.set(attacks[name], [...(byCombo.get(attacks[name]) || []), name]);
+    if (!byCombo.size) return "";
+    const lines = [...byCombo].map(
+      ([label, columns]) => `<li>${escapeHtml(shortCombo(label))} <small>(${columns.map(scoreLabel).join(", ")})</small></li>`,
+    );
+    return `<p class="best-combo"><b>${title}</b></p><ul class="best-combo">${lines.join("")}</ul>`;
+  };
+  return group("Best horde combos", HORDE_NAMES) + group("Best single-target combos", SINGLE_NAMES);
+}
+
+// Only under a Blaze Force Greatsword. Its special needs kills banked first, so plain scores never open with it.
+const greatswordChargedSwitch = () =>
+  `<div>${viewSwitch("greatswordCharged", "Blaze Force Greatsword charged")}</div>` +
+  note("You've banked kills and open single enemies with the charged swing. Hordes already count the wind slash from " +
+    "the kills you bank there; on single enemies the slash's own damage isn't counted yet.");
 
 function dumpStatPicker(hand, weapon) {
   const dumped = build[hand].d;

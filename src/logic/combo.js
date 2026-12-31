@@ -4,6 +4,21 @@ const COMBO_INPUTS = { light: "Light", heavy: "Heavy", push: "Push", follow: "Pu
 
 const POWER_UP_KINDS = new Set(["toggle_special", "toggle_special_with_block", "activate_special"]);
 
+// The Blaze Force Greatsword's special is never part of a combo: it lasts 3 s, empties its kill charges when you
+// start it, and its wind slash only gets strong from kills banked first (WeaponSpecialKillCountCharges, active_duration
+// = 3, clear_charges_on_activation, max_charges = 20: forcesword_2h_p1_m2.lua lines 2335-2400, the same on m1). So you
+// can't open every fight with it.
+const NO_SPECIAL_COMBOS = new Set(["forcesword_2h_p1_m1", "forcesword_2h_p1_m2"]);
+
+// The Build page's "Blaze Force Greatsword charged" box: you've banked kills, so you open with the charged swing. The
+// special then powers that one swing and goes off (oneSwing), and is never switched on again mid-combo (no repower).
+const chargedCache = new WeakMap();
+function chargedGreatsword(weapon) {
+  if (!NO_SPECIAL_COMBOS.has(weapon.id)) return weapon;
+  if (!chargedCache.has(weapon)) chargedCache.set(weapon, { ...weapon, oneSwing: true, repower: false, charged: true });
+  return chargedCache.get(weapon);
+}
+
 const inputTime = (action, input) => (action.c[input] ? inGameSteps(action.c[input][1] / action.ts) : 0);
 
 // What the game calls each input when it's cutting the last attack short.
@@ -42,6 +57,7 @@ function nextAction(weapon, state, input) {
     case "follow":
       return chainTo("push_follow_up");
     case "special": {
+      if (NO_SPECIAL_COMBOS.has(weapon.id) && !weapon.charged) return null;
       const isUsable = name => {
         const kind = acts[name]?.k;
         const isAttack = kind === "sweep" && acts[name].p.length;
@@ -201,7 +217,7 @@ function playCombo(weapon, steps, { enemy, health, armour, stats, hitOn, stagger
         const kind = step.isPush ? "push" : "melee";
         const attack = { profile: landed, enemy, armour: bodyArmour(enemy), stats, hit: { ...staggerHit, kind, weakspot: hit.weakspot } };
         stagger = hitBalance(balance, at, attack);
-        if (stagger.worked) staggered += Math.max(0, balance.until - wasUntil);
+        if (stagger.worked && !stagger.ignored) staggered += Math.max(0, balance.until - wasUntil);
       }
     }
     total += damage;

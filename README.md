@@ -11,9 +11,10 @@ Build planner and damage calculator for Warhammer 40,000: Darktide, for every cl
 - Full talent trees, weapons, marks, blessings, perks and curios for each class
 - Your damage against any enemy, including brittle, marked, staggered or burning ones
 - What staggers any enemy, for how long, and a combo builder for your melee weapon
-- Melee scores try every combo of up to five steps: lights, heavies, specials, block cancels, and pushes as long as stamina keeps up. The Mechanicus Power Sword's charges are counted at every hit
-- A cheat sheet that scores every weapon 1 to 10 on how fast it kills each armour type on Havoc 40 (seconds to kill one, or enemies a second in a horde), on fixed cut-offs, so a meta weapon can't drag other scores down. The real kill speed shows under each score
-- The same scores for your own build, with your perks, blessings, curios and talents
+- Melee scores try every combo of up to five steps: lights, heavies, specials, block cancels, and pushes as long as stamina keeps up. Sprint attacks (Relic Blade, Blaze Force Greatsword) count as an opener. The Mechanicus Power Sword's charges are counted at every hit
+- A cheat sheet that scores every weapon 1 to 10 on Havoc 40, on fixed cut-offs, so a meta weapon can't drag other scores down. U, I and F are Unarmoured, Infested and Flak hordes (enemies killed a second, from the real Havoc 40 mix); the other six are seconds to kill the toughest every-mission enemy with that head armour, named above each column. A "Body shots" switch scores everything with body hits instead. The real kill speed shows under each score
+- The same scores for your own build, with your perks, blessings, curios and talents, plus each melee weapon's best horde and single-target combos
+- What your combat ability does: damage, reach, stagger, buffs, golden toughness, cooldowns, with every modifier talent you took
 - Bleed, burn, grenades, full Meltagun beams, Plasma Gun heat, and damage per second with reloads, venting and quelling counted
 - Maelstrom, Havoc, Mortis Trials and Expedition tabs: tick the modifiers your mission has and every number follows, known bugs included
 - Blight Marks and the live event
